@@ -17,9 +17,12 @@ import {
   Plug,
   PlusSquare,
   Search,
+  Settings,
   Shield,
   Sparkles,
+  UserPlus,
   X,
+  Zap,
 } from "lucide-react";
 import { Logo } from "@/components/brand/Logo";
 import { authClient } from "@/lib/auth-client";
@@ -157,62 +160,86 @@ export function StudioSidebar({
           </button>
 
           {switcherOpen && (
-            <div className="bb-hairline absolute left-0 right-0 top-full z-40 mt-1.5 rounded-2xl bg-surface-2 p-3 shadow-card">
-              <div className="flex items-center gap-2.5 pb-2.5 border-b border-hairline">
+            <div className="bb-hairline absolute left-0 right-0 top-full z-40 mt-1.5 rounded-2xl bg-surface-2 p-3 shadow-xl">
+              <div className="flex items-center gap-2.5 pb-2.5">
                 <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand text-sm font-bold text-white">
                   H
                 </span>
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-ink">{BRAND.studioName}</p>
-                  <p className="text-xs text-ink-3 capitalize">{account?.role || "Builder"} workspace</p>
+                  <p className="text-[11px] text-ink-3 capitalize">{account?.role === "admin" ? "Pro · Admin" : "Free · 1 member"}</p>
                 </div>
+              </div>
+
+              <div className="space-y-1.5 pb-2.5 border-b border-hairline">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(`${window.location.origin}/signup`);
+                    setSwitcherOpen(false);
+                  }}
+                  className="bb-hairline flex w-full items-center justify-center gap-1.5 rounded-xl bg-surface-base py-1.5 text-xs font-medium text-ink hover:bg-muted"
+                >
+                  <UserPlus className="size-3.5 text-ink-3" />
+                  Invite members
+                </button>
+                <Link
+                  href={account?.role === "admin" ? "/admin" : "/pricing"}
+                  onClick={() => {
+                    setSwitcherOpen(false);
+                    onCloseMobile();
+                  }}
+                  className="bb-hairline flex w-full items-center justify-center gap-1.5 rounded-xl bg-surface-base py-1.5 text-xs font-medium text-ink hover:bg-muted"
+                >
+                  <Settings className="size-3.5 text-ink-3" />
+                  Workspace settings
+                </Link>
               </div>
 
               {account && (
                 <div className="py-2.5 border-b border-hairline">
                   <div className="flex items-center justify-between text-xs mb-1.5">
-                    <span className="text-ink-3">Credits</span>
-                    <span className="font-semibold text-ink" data-tabular>{account.creditsBalance.toFixed(2)} left</span>
+                    <span className="font-medium text-ink">Credits ({account.creditsBalance.toFixed(2)})</span>
+                    <Link
+                      href="/pricing"
+                      onClick={() => setSwitcherOpen(false)}
+                      className="font-semibold text-brand hover:underline"
+                    >
+                      Upgrade
+                    </Link>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                    <div className="h-full rounded-full bg-brand" style={{ width: `${creditPercent}%` }} />
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                    <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${creditPercent}%` }} />
                   </div>
                 </div>
               )}
 
-              <div className="pt-2 space-y-1">
-                {account?.role === "admin" && (
-                  <Link
-                    href="/admin"
-                    onClick={() => {
-                      setSwitcherOpen(false);
-                      onCloseMobile();
-                    }}
-                    className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-ink-2 hover:bg-muted hover:text-ink"
-                  >
-                    <Shield className="size-3.5 text-brand" />
-                    Admin Console
-                  </Link>
-                )}
+              <div className="py-2 border-b border-hairline space-y-1">
+                <p className="px-1 text-[10px] font-medium uppercase tracking-wider text-ink-4">Workspaces</p>
+                <div className="flex items-center justify-between rounded-xl bg-muted/70 px-2 py-1.5 text-xs font-medium text-ink">
+                  <span className="flex items-center gap-2 truncate">
+                    <span className="inline-flex size-5 shrink-0 items-center justify-center rounded bg-brand text-[10px] font-bold text-white">H</span>
+                    <span className="truncate">{BRAND.studioName}</span>
+                  </span>
+                  <span className="text-brand">✓</span>
+                </div>
+              </div>
+
+              <div className="pt-2 flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-ink">
+                  <Zap className="size-3.5 text-brand" />
+                  Turn Pro
+                </span>
                 <Link
-                  href={BRAND.docsUrl}
+                  href="/pricing"
                   onClick={() => {
                     setSwitcherOpen(false);
                     onCloseMobile();
                   }}
-                  className="flex items-center justify-between rounded-lg px-2 py-1.5 text-xs font-medium text-ink-2 hover:bg-muted hover:text-ink"
+                  className="rounded-lg bg-brand/15 px-2.5 py-1 text-[11px] font-semibold text-brand hover:bg-brand/25"
                 >
-                  <span>Docs</span>
+                  Upgrade
                 </Link>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  disabled={signingOut}
-                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
-                >
-                  <LogOut className="size-3.5" />
-                  Sign out
-                </button>
               </div>
             </div>
           )}
