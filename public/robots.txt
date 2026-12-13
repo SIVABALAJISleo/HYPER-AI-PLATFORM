@@ -1,0 +1,16 @@
+# The builder itself has no public content; allow everything so previews and
+# published demos behind it are never blocked by mistake.
+User-agent: Googlebot
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: Twitterbot
+Allow: /
+
+User-agent: facebookexternalhit
+Allow: /
+
+User-agent: *
+Allow: /
