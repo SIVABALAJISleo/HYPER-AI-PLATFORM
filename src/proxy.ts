@@ -10,12 +10,12 @@ import {
   resolveMaxRequestBodyBytes,
 } from "@/lib/security-headers";
 
-const PUBLIC_PAGE_PREFIXES = ["/login", "/signup", "/verify-email"];
+const PUBLIC_PAGE_PREFIXES = ["/login", "/signup", "/verify-email", "/pricing", "/changelog", "/showcase", "/docs"];
 const DISALLOWED_METHODS = new Set(["TRACE", "TRACK", "CONNECT"]);
 
 function isPublicPath(pathname: string): boolean {
   if (pathname === "/robots.txt") return true;
-  if (pathname === "/api/config" || pathname === "/api/health") return true;
+  if (pathname === "/api/config" || pathname === "/api/health" || pathname === "/api/billing/webhook") return true;
   if (pathname === "/api/auth" || pathname.startsWith("/api/auth/")) return true;
   if (isBotIdProxyPath(pathname)) return true;
   return PUBLIC_PAGE_PREFIXES.some(
