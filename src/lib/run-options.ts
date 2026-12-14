@@ -1,4 +1,6 @@
-import type { AgentEffort, AgentModelTier, AgentRunOptions } from "@/lib/vcaas-types";
+import type { AgentEffort, AgentMode, AgentModelTier, AgentRunOptions } from "@/lib/vcaas-types";
+
+export const AGENT_MODES: readonly AgentMode[] = ["build", "plan", "chat"];
 
 export const EFFORTS: AgentEffort[] = ["low", "medium", "high", "xhigh"];
 /**
@@ -35,6 +37,9 @@ export const V2_FAST_MODE_AVAILABLE: boolean = false;
  */
 export function normalizeRunOptions(raw: AgentRunOptions): AgentRunOptions {
     const out: AgentRunOptions = {};
+    if (raw.mode === "plan" || raw.mode === "chat") {
+        out.mode = raw.mode;
+    }
     if (raw.aiProvider === "gemini" || raw.aiProvider === "openai" || raw.aiProvider === "anthropic" || raw.aiProvider === "demo") {
         out.aiProvider = raw.aiProvider;
         if (typeof raw.aiModel === "string" && raw.aiModel.trim()) {
@@ -53,13 +58,14 @@ export function normalizeRunOptions(raw: AgentRunOptions): AgentRunOptions {
 
 /** What a prompt sends: on v2 only the tier (+ fast mode on expensive), on legacy never a tier (A5.7). */
 export function optionsForEngine(options: AgentRunOptions, v2: boolean): AgentRunOptions {
-    const providerFields: Pick<AgentRunOptions, "aiProvider" | "aiModel"> = {};
-    if (options.aiProvider) providerFields.aiProvider = options.aiProvider;
-    if (options.aiModel) providerFields.aiModel = options.aiModel;
-    if (!v2) return { ...options, modelTier: undefined };
+    const sharedFields: Pick<AgentRunOptions, "aiProvider" | "aiModel" | "mode"> = {};
+    if (options.aiProvider) sharedFields.aiProvider = options.aiProvider;
+    if (options.aiModel) sharedFields.aiModel = options.aiModel;
+    if (options.mode === "plan" || options.mode === "chat") sharedFields.mode = options.mode;
+    if (!v2) return { ...options, modelTier: undefined, ...sharedFields };
     return options.modelTier
-        ? { ...normalizeRunOptions({ modelTier: options.modelTier, fastMode: options.fastMode }), ...providerFields }
-        : providerFields;
+        ? { ...normalizeRunOptions({ modelTier: options.modelTier, fastMode: options.fastMode }), ...sharedFields }
+        : sharedFields;
 }
 
 /**

@@ -13,7 +13,7 @@ import { vcaasRequest } from "@/lib/vcaas-server";
 import { getPreviewUrl } from "@/lib/project-status";
 import type { VcaasProject } from "@/lib/vcaas-types";
 import { AGENT_PATH, AGENT_SOURCE, PREVIEW_RUNTIME_SHIM } from "@/lib/visual-edit-agent";
-import { injectAgent, rewriteCss, rewriteHtml } from "@/lib/preview-proxy";
+import { injectAgent, injectErrorListener, rewriteCss, rewriteHtml } from "@/lib/preview-proxy";
 
 export const dynamic = "force-dynamic";
 
@@ -298,7 +298,7 @@ async function handle(
     // ── HTML: rewrite root-absolute URLs, then inject the agent ─────────────
     if (contentType.includes("text/html")) {
         const html = await upstream.text();
-        const rewritten = injectAgent(rewriteHtml(html, base), base);
+        const rewritten = injectErrorListener(injectAgent(rewriteHtml(html, base), base));
         responseHeaders.set("content-type", "text/html; charset=utf-8");
         responseHeaders.set("cache-control", "no-store");
         return new NextResponse(rewritten, { status: upstream.status, headers: responseHeaders });

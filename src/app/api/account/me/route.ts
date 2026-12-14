@@ -4,6 +4,7 @@ import { getDb } from "@/db";
 import { user } from "@/db/schema";
 import { getUserQuota } from "@/lib/credits";
 import { authFailed, resolveVcaasContext } from "@/app/api/vcaas/_shared";
+import { listUserWorkspaces } from "@/lib/workspaces";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,10 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const quota = await getUserQuota(auth.team.userId);
+  const [quota, workspaceList] = await Promise.all([
+    getUserQuota(auth.team.userId),
+    listUserWorkspaces(auth.team.userId).catch(() => []),
+  ]);
 
   return NextResponse.json({
     ok: true,
@@ -43,6 +47,8 @@ export async function GET(req: NextRequest) {
       emailVerified: account.emailVerified,
       creditsBalance: quota.creditsBalance,
       freeCreditsGranted: quota.freeCreditsGranted,
+      activeWorkspaceId: auth.team.activeWorkspaceId ?? workspaceList[0]?.id ?? null,
+      workspaces: workspaceList,
     },
   });
 }

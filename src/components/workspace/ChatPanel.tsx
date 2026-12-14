@@ -3,10 +3,12 @@
 import { useRef, useEffect, useState, useCallback } from "react";
 import { Badge } from "@/components/ui/badge";
 import {
-  ArrowUp, Square, Loader2, AlertCircle,
-  Key, FileDiff, ChevronDown, ChevronRight, ChevronUp, Paperclip, X, Check,
+  ArrowUp, Square, Loader2, AlertCircle, AlertTriangle,
+  Key, FileDiff, ChevronDown, ChevronRight, ChevronUp, X, Check,
   Plus, Eye, EyeOff, CheckCircle, ArrowRight, PencilIcon,
+  Hammer, ListTodo, MessageSquare, Sparkles, Wrench,
 } from "lucide-react";
+import { MAX_AUTO_FIX_ATTEMPTS, type PreviewRuntimeError } from "@/lib/preview-health";
 import { vcaasApi } from "@/lib/vcaas";
 import { DiffViewer } from "@/components/workspace/DiffViewer";
 import { GithubPromptButton } from "@/components/prompt/GithubPromptButton";
@@ -28,7 +30,7 @@ import { uploadFilesToProjectDetailed, splitBySize, MAX_UPLOAD_MB, TOO_LARGE_ADV
 import { toast } from "sonner";
 import { BRAND } from "@/lib/brand";
 import { LogoMark } from "@/components/brand/Logo";
-import type { ConversationMessage, VcaasSecret, AgentInputFile, AgentRunOptions } from "@/lib/vcaas-types";
+import type { ConversationMessage, VcaasSecret, AgentInputFile, AgentMode, AgentRunOptions } from "@/lib/vcaas-types";
 
 interface ChatPanelProps {
   messages: ConversationMessage[];
@@ -36,11 +38,10 @@ interface ChatPanelProps {
   prompt: string;
   setPrompt: (v: string) => void;
   /**
-   * ⭐ `options` carries the model / effort / fast-mode choice for THIS prompt. It is
-   * `{}` unless the user opened the run-options menu, so the API's own routing applies
-   * by default — see `RunOptionsMenu`.
+   * ⭐ `options` carries the model / effort / fast-mode / mode choice for THIS prompt. It is
+   * `{}` unless the user opened the run-options menu or toggled Plan/Chat mode.
    */
-  onSend: (files?: { name: string; url: string; imageDescription: string }[], options?: AgentRunOptions) => void;
+  onSend: (files?: { name: string; url: string; imageDescription: string }[], options?: AgentRunOptions, overridePrompt?: string) => void;
   onStop: () => void;
   sending: boolean;
   projectId: string;
@@ -90,6 +91,11 @@ interface ChatPanelProps {
   visualEditActive?: boolean;
   visualEditBusy?: boolean;
   onToggleVisualEdit?: () => void;
+  /** Runtime/preview error captured from PreviewPanel/LogsPanel for one-click Try to Fix. */
+  runtimeError?: PreviewRuntimeError | null;
+  autoFixAttempts?: number;
+  onTryFix?: (error: PreviewRuntimeError) => void;
+  onDismissRuntimeError?: () => void;
 }
 
 interface MessageGroup {
@@ -475,11 +481,22 @@ function SecretKeysForm({ secretKeysNeeded, projectId, onTellAi, projectSecrets 
 }
 
 // --- Build Group ---
-function BuildGroup({ group, projectId, onTellAi, projectSecrets }: { group: MessageGroup; projectId: string; onTellAi: (count: number) => void; projectSecrets?: VcaasSecret[] }) {
+function isPlanResponseMessage(msg: ConversationMessage): boolean {
+  if (msg.meta?.kind === "plan" || msg.meta?.mode === "plan") return true;
+  return msg.author === "agent" && msg.message.includes("## Overview") && msg.message.includes("## Implementation Steps");
+}
+
+function isChatResponseMessage(msg: ConversationMessage): boolean {
+  return msg.meta?.kind === "chat" || msg.meta?.mode === "chat";
+}
+
+function BuildGroup({ group, projectId, onTellAi, onApprovePlan, isBuilding, projectSecrets }: { group: MessageGroup; projectId: string; onTellAi: (count: number) => void; onApprovePlan: (planText: string) => void; isBuilding: boolean; projectSecrets?: VcaasSecret[] }) {
   const [expanded, setExpanded] = useState(false);
   const [diffOpen, setDiffOpen] = useState(false);
   const hasBuildMsgs = (group.buildMsgs?.length || 0) > 0;
   const isComplete = !!group.finishMsg;
+  const isPlan = !!group.finishMsg && isPlanResponseMessage(group.finishMsg);
+  const isChat = !!group.finishMsg && isChatResponseMessage(group.finishMsg);
 
   return (
     <div className="space-y-1">
@@ -509,6 +526,36 @@ function BuildGroup({ group, projectId, onTellAi, projectSecrets }: { group: Mes
           {group.finishMsg.messageType === "error" ? (
             <div className="flex items-start gap-2">
               <AlertCircle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
+              <FormattedText text={group.finishMsg.message} />
+            </div>
+          ) : isPlan ? (
+            <div className="rounded-2xl border border-violet-500/30 bg-violet-500/[0.04] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-violet-600 dark:text-violet-300">
+                  <ListTodo className="size-3.5" />
+                  Architectural Plan (Read-Only)
+                </span>
+              </div>
+              <FormattedText text={group.finishMsg.message} />
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-violet-500/20 pt-3">
+                <span className="text-xs text-ink-3">Review this architecture or edit instructions before writing code.</span>
+                <button
+                  type="button"
+                  disabled={isBuilding}
+                  onClick={() => onApprovePlan(group.finishMsg!.message)}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                >
+                  <Sparkles className="size-3.5" />
+                  Approve &amp; Build
+                </button>
+              </div>
+            </div>
+          ) : isChat ? (
+            <div className="rounded-2xl border border-hairline bg-surface-2/70 p-3.5">
+              <div className="mb-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-ink-3">
+                <MessageSquare className="size-3" />
+                Read-only answer
+              </div>
               <FormattedText text={group.finishMsg.message} />
             </div>
           ) : (
@@ -567,6 +614,7 @@ export function ChatPanel({
   onOpenFigma, figmaConnected = false, onDisconnectFigma,
   onOpenGithub, onGithubStatusChange, onGithubPull, githubPulling = false,
   visualEditAvailable = false, visualEditActive = false, visualEditBusy = false, onToggleVisualEdit,
+  runtimeError = null, autoFixAttempts = 0, onTryFix, onDismissRuntimeError,
 }: ChatPanelProps) {
   const t = useT();
   /**
@@ -597,8 +645,19 @@ export function ChatPanel({
   useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; }, [messages, isBuilding]);
   useEffect(() => { if (textareaRef.current) { textareaRef.current.style.height = "auto"; textareaRef.current.style.height = Math.min(textareaRef.current.scrollHeight, 200) + "px"; } }, [prompt]);
 
+  const activeMode: AgentMode = runOptions.mode ?? "build";
+  const setActiveMode = useCallback((mode: AgentMode) => {
+    setRunOptions({ ...runOptions, mode: mode === "build" ? undefined : mode });
+  }, [runOptions, setRunOptions]);
+
   const handleKeyDown = (e: React.KeyboardEvent) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); } };
   const handleSend = () => { if (!prompt.trim() && attachedFiles.length === 0) return; onSend(attachedFiles.length > 0 ? attachedFiles : undefined, runOptions); setAttachedFiles([]); };
+
+  const handleApprovePlan = useCallback((planText: string) => {
+    const buildOptions: AgentRunOptions = { ...runOptions, mode: undefined };
+    setRunOptions(buildOptions);
+    onSend(undefined, buildOptions, `Approve and implement the following architectural plan accurately in full:\n\n${planText}`);
+  }, [onSend, runOptions, setRunOptions]);
 
   const handleTellAiSecretsReady = useCallback((count: number) => {
     const msg = `I have already filled and saved ${count} secret key${count > 1 ? "s" : ""}. Please continue.`;
@@ -721,12 +780,35 @@ export function ChatPanel({
         )}
 
         {visibleGroups.map(({ group, gi }) => {
-          if (group.type === "build-group") return <BuildGroup key={gi} group={group} projectId={projectId} onTellAi={handleTellAiSecretsReady} projectSecrets={projectSecrets} />;
+          if (group.type === "build-group") return <BuildGroup key={gi} group={group} projectId={projectId} onTellAi={handleTellAiSecretsReady} onApprovePlan={handleApprovePlan} isBuilding={isBuilding} projectSecrets={projectSecrets} />;
           const msg = group.messages[0];
           if (msg.author === "user") {
             return <UserMessage key={gi} text={msg.message} files={msg.inputFiles} />;
           }
           // Agent message - NO background
+          if (isPlanResponseMessage(msg)) {
+            return (
+              <div key={gi} className="max-w-full rounded-2xl border border-violet-500/30 bg-violet-500/[0.04] p-4 space-y-3">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-violet-600 dark:text-violet-300">
+                  <ListTodo className="size-3.5" />
+                  Architectural Plan (Read-Only)
+                </span>
+                <FormattedText text={msg.message} />
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-violet-500/20 pt-3">
+                  <span className="text-xs text-ink-3">Approve to write code and update your live preview.</span>
+                  <button
+                    type="button"
+                    disabled={isBuilding}
+                    onClick={() => handleApprovePlan(msg.message)}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                  >
+                    <Sparkles className="size-3.5" />
+                    Approve &amp; Build
+                  </button>
+                </div>
+              </div>
+            );
+          }
           return <div key={gi} className="max-w-full"><FormattedText text={msg.message} /></div>;
         })}
 
@@ -762,11 +844,111 @@ export function ChatPanel({
         onRemove={(index) => setAttachedFiles((prev) => prev.filter((_, j) => j !== index))}
       />
 
+      {runtimeError && (
+        <div className="mx-3 mb-1 rounded-2xl border border-rose-500/35 bg-rose-500/[0.06] px-3.5 py-2.5 text-xs">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex items-center gap-1.5 font-semibold text-rose-700 dark:text-rose-300">
+                <AlertTriangle className="size-3.5 shrink-0" />
+                <span className="truncate">
+                  Runtime error{runtimeError.route ? ` on ${runtimeError.route}` : ""}
+                </span>
+                {autoFixAttempts > 0 && (
+                  <span className="rounded-full bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium">
+                    Fix {Math.min(autoFixAttempts, MAX_AUTO_FIX_ATTEMPTS)}/{MAX_AUTO_FIX_ATTEMPTS}
+                  </span>
+                )}
+              </div>
+              <p className="line-clamp-2 font-mono text-[11px] text-rose-900/85 dark:text-rose-200/90 break-all">
+                {runtimeError.message}
+              </p>
+              {autoFixAttempts >= MAX_AUTO_FIX_ATTEMPTS && (
+                <p className="text-[11px] text-rose-600 dark:text-rose-300">
+                  Auto-fix limit reached ({MAX_AUTO_FIX_ATTEMPTS}/{MAX_AUTO_FIX_ATTEMPTS}). Review logs or edit manually before retrying.
+                </p>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {onTryFix && (
+                <button
+                  type="button"
+                  disabled={isBuilding || sending || autoFixAttempts >= MAX_AUTO_FIX_ATTEMPTS}
+                  onClick={() => onTryFix(runtimeError)}
+                  className="inline-flex h-7 items-center gap-1 rounded-full bg-rose-600 px-3 text-[11px] font-semibold text-white transition hover:bg-rose-700 disabled:opacity-50"
+                >
+                  <Wrench className="size-3" />
+                  Try to Fix
+                </button>
+              )}
+              {onDismissRuntimeError && (
+                <button
+                  type="button"
+                  onClick={onDismissRuntimeError}
+                  aria-label="Dismiss error"
+                  className="inline-flex size-6 items-center justify-center rounded-full text-rose-700/70 hover:bg-rose-500/15 dark:text-rose-300"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="shrink-0 px-3 pb-3 pt-2">
         <div className="overflow-hidden rounded-3xl bg-surface-2 shadow-card ring-1 ring-black/[0.04] transition-[box-shadow] duration-500 ease-out focus-within:ring-black/[0.16]">
+          <div className="flex items-center justify-between border-b border-hairline/60 px-3.5 py-1.5">
+            <div className="inline-flex items-center gap-0.5 rounded-full bg-surface-base p-0.5 ring-1 ring-black/[0.05]">
+              {(
+                [
+                  { id: "build", label: "Build", icon: Hammer, hint: "Edit code & update live preview (3 credits)" },
+                  { id: "plan", label: "Plan", icon: ListTodo, hint: "Draft Markdown architecture plan before coding (1 credit)" },
+                  { id: "chat", label: "Chat", icon: MessageSquare, hint: "Read-only Q&A from codebase (0 credits)" },
+                ] as const
+              ).map((item) => {
+                const selected = activeMode === item.id;
+                return (
+                  <Tooltip key={item.id}>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        disabled={isBuilding}
+                        onClick={() => setActiveMode(item.id)}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors",
+                          selected
+                            ? item.id === "plan"
+                              ? "bg-violet-600 text-white shadow-xs"
+                              : item.id === "chat"
+                              ? "bg-sky-600 text-white shadow-xs"
+                              : "bg-primary text-white shadow-xs"
+                            : "text-ink-3 hover:text-ink"
+                        )}
+                      >
+                        <item.icon className="size-3" />
+                        <span>{item.label}</span>
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent>{item.hint}</TooltipContent>
+                  </Tooltip>
+                );
+              })}
+            </div>
+            <span className="text-[11px] text-ink-4">
+              {activeMode === "chat" ? "Read-only · 0 credits" : activeMode === "plan" ? "Plan · 1 credit" : "Build · edits code"}
+            </span>
+          </div>
           <textarea data-chat-input ref={textareaRef} value={prompt} onChange={(e) => setPrompt(e.target.value)} onKeyDown={handleKeyDown} onPaste={handlePaste}
-            placeholder={isBuilding ? "The agent is working…" : `Ask ${BRAND.name}…`}
-            className="max-h-[200px] min-h-[48px] w-full resize-none border-0 bg-transparent px-4 pb-1 pt-3.5 text-base leading-relaxed text-ink outline-none placeholder:text-ink-4"
+            placeholder={
+              isBuilding
+                ? "The agent is working…"
+                : activeMode === "chat"
+                ? "Ask a question about your codebase (no files edited)…"
+                : activeMode === "plan"
+                ? "Describe the feature or architecture you want to plan first…"
+                : `Ask ${BRAND.name}…`
+            }
+            className="max-h-[200px] min-h-[48px] w-full resize-none border-0 bg-transparent px-4 pb-1 pt-3 text-base leading-relaxed text-ink outline-none placeholder:text-ink-4"
             disabled={isBuilding} rows={1} />
           <div className="flex items-center justify-between px-2 pb-2">
             {/*

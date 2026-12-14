@@ -263,3 +263,33 @@ export function classifyPreview({
 
     return "ok";
 }
+
+export const MAX_AUTO_FIX_ATTEMPTS = 3;
+
+export interface PreviewRuntimeError {
+    id: string;
+    message: string;
+    stack?: string;
+    route?: string;
+    source?: string;
+    line?: number;
+    col?: number;
+    kind: "runtime" | "promise" | "overlay" | "log";
+    timestamp: string;
+}
+
+export function buildTryToFixPrompt(err: PreviewRuntimeError): string {
+    const lines = [
+        `Fix the following runtime error detected in the live preview${err.route ? ` on route \`${err.route}\`` : ""}:`,
+        ``,
+        `Error: ${err.message}`,
+    ];
+    if (err.source) {
+        lines.push(`Source: ${err.source}${err.line ? `:${err.line}${err.col ? `:${err.col}` : ""}` : ""}`);
+    }
+    if (err.stack) {
+        lines.push(``, `Stack trace / context:`, "```", err.stack.slice(0, 2000), "```");
+    }
+    lines.push(``, `Root-cause and fix this bug cleanly without breaking any existing features.`);
+    return lines.join("\n");
+}

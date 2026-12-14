@@ -97,3 +97,82 @@ export function injectAgent(html: string, base: string): string {
 
     return `${tag}${html}`;
 }
+
+export const PREVIEW_ERROR_MESSAGE = "hyper:preview-error";
+
+export function errorListenerScriptTag(): string {
+    const code = `(function(){
+if(window.__hyperErrorListenerAttached)return;
+window.__hyperErrorListenerAttached=true;
+var sent={};
+function post(kind,message,stack,source,line,col){
+  try{
+    if(!window.parent||window.parent===window)return;
+    var msg=String(message||"Unknown runtime error").trim();
+    if(!msg)return;
+    var now=Date.now();
+    var key=kind+":"+msg.slice(0,120);
+    if(sent[key]&&now-sent[key]<4000)return;
+    sent[key]=now;
+    var origin=window.location.origin;
+    window.parent.postMessage({
+      type:${JSON.stringify(PREVIEW_ERROR_MESSAGE)},
+      payload:{
+        kind:kind,
+        message:msg.slice(0,500),
+        stack:stack?String(stack).slice(0,2500):undefined,
+        source:source?String(source):undefined,
+        line:typeof line==="number"?line:undefined,
+        col:typeof col==="number"?col:undefined,
+        route:(window.location.pathname||"/")+(window.location.search||"")
+      }
+    },origin&&origin!=="null"?origin:"*");
+  }catch(e){}
+}
+window.addEventListener("error",function(ev){
+  if(!ev)return;
+  var errObj=ev.error;
+  post("runtime",(errObj&&errObj.message)||ev.message||"Script error",errObj&&errObj.stack,ev.filename,ev.lineno,ev.colno);
+});
+window.addEventListener("unhandledrejection",function(ev){
+  var r=ev&&ev.reason;
+  var msg=(r&&r.message)||(typeof r==="string"?r:"Unhandled promise rejection");
+  post("promise",msg,r&&r.stack);
+});
+function scanOverlay(){
+  try{
+    var el=document.getElementById("__next_error__")||document.querySelector("nextjs-portal,[data-nextjs-dialog],[data-nextjs-toast]");
+    if(!el)return;
+    var text=(el.innerText||el.textContent||"").trim();
+    if(text&&text.length>10){
+      var first=text.split(/\\n/)[0]||"Next.js build/runtime error overlay";
+      post("overlay",first,text);
+    }
+  }catch(e){}
+}
+if(typeof MutationObserver!=="undefined"){
+  var t=null;
+  var obs=new MutationObserver(function(){
+    if(t)clearTimeout(t);
+    t=setTimeout(scanOverlay,250);
+  });
+  obs.observe(document.documentElement||document,{childList:true,subtree:true});
+}
+if(document.readyState==="complete"){scanOverlay();}else{window.addEventListener("load",scanOverlay);}
+})();`;
+    return `<script data-hyper-error-listener="1">${code.replace(/<\/script/gi, "<\\/script")}</script>`;
+}
+
+export function injectErrorListener(html: string): string {
+    if (html.includes("data-hyper-error-listener")) return html;
+    const tag = errorListenerScriptTag();
+    const headClose = /<\/head>/i.exec(html);
+    if (headClose) {
+        return html.slice(0, headClose.index) + tag + html.slice(headClose.index);
+    }
+    const bodyClose = /<\/body>/i.exec(html);
+    if (bodyClose) {
+        return html.slice(0, bodyClose.index) + tag + html.slice(bodyClose.index);
+    }
+    return `${tag}${html}`;
+}

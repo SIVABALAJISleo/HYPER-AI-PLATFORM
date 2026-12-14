@@ -24,7 +24,11 @@ export function parseCreditNumeric(value: string | number | null | undefined): n
  * Resolve how many user credits a `/api/vcaas/*` call should atomically reserve
  * before forwarding to Totalum. Returns `0` for free read-only routes.
  */
-export function resolveVcaasCreditCost(method: string, pathSegments: string[]): number {
+export function resolveVcaasCreditCost(
+  method: string,
+  pathSegments: string[],
+  bodyJson?: Record<string, unknown> | null
+): number {
   const upper = method.toUpperCase();
   const joined = pathSegments.join("/");
 
@@ -33,7 +37,12 @@ export function resolveVcaasCreditCost(method: string, pathSegments: string[]): 
 
   if (pathSegments[0] === "projects" && pathSegments[1]) {
     const sub = pathSegments.slice(2).join("/");
-    if (upper === "POST" && sub === "agent/start") return 3;
+    if (upper === "POST" && sub === "agent/start") {
+      const mode = typeof bodyJson?.mode === "string" ? bodyJson.mode : "build";
+      if (mode === "chat") return 0;
+      if (mode === "plan") return 1;
+      return 3;
+    }
     if (upper === "POST" && sub === "deployments/deploy") return 1;
     if (upper === "POST" && /^versions\/[^/]+\/recover$/.test(sub)) return 2;
     if (upper === "PUT" && sub === "files/content") return 1;

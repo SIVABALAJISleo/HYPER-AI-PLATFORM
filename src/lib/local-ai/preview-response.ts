@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { hydrateLocalProjectFromDb } from "@/lib/local-ai/pg-sync";
 import { resolveLocalPreviewAsset } from "@/lib/local-ai/store";
-import { injectAgent, rewriteCss, rewriteHtml } from "@/lib/preview-proxy";
+import { injectAgent, injectErrorListener, rewriteCss, rewriteHtml } from "@/lib/preview-proxy";
 
 function ensureBaseHref(html: string, base: string): string {
   if (/<base\b/i.test(html)) return html;
@@ -34,6 +34,9 @@ export async function serveLocalPreviewResponse(params: {
     let html = ensureBaseHref(rewriteHtml(asset.buffer.toString("utf8"), params.base), params.base);
     if (params.withVisualAgent) {
       html = injectAgent(html, params.base);
+    }
+    if (params.scope === "dev") {
+      html = injectErrorListener(html);
     }
     return new NextResponse(html, {
       status: 200,

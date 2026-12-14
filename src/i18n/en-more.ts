@@ -73,7 +73,8 @@ export const enMore = {
     actions: {
       setupPayments: "Set up payments",
       managePayments: "Manage payments",
-      mobileApp: "Mobile app"
+      mobileApp: "Mobile app",
+      security: "Security Center"
     },
     chat: {
       runOptions: {

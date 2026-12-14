@@ -1,11 +1,17 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { getDb, isDatabaseConfigured } from "@/db";
-import { userProjects } from "@/db/schema";
+import { userProjects, workspaceMembers } from "@/db/schema";
 import { extractClientIp, recordAuditLog } from "@/lib/audit";
 import { getAuth } from "@/lib/auth";
 import { applyRateLimit, rateLimitExceededResponse, type RateLimitScope } from "@/lib/rate-limit";
+import {
+  canEditRole,
+  ensurePersonalWorkspace,
+  getActiveWorkspaceId,
+  getProjectAccess,
+} from "@/lib/workspaces";
 
 export { isRoutableProjectSlug } from "@/lib/project-slug";
 
@@ -17,7 +23,9 @@ export interface VcaasTeam {
   userId: string;
   role: string;
   email: string;
+  name: string;
   ipAddress: string;
+  activeWorkspaceId?: string | null;
 }
 
 export interface VcaasAuthOk {
@@ -70,6 +78,7 @@ export async function resolveVcaasContext(
   const u = session.user as {
     id: string;
     email: string;
+    name?: string | null;
     emailVerified?: boolean;
     role?: string | null;
     banned?: boolean | null;
@@ -115,16 +124,26 @@ export async function resolveVcaasContext(
     }
   }
 
+  const personalWsId = await ensurePersonalWorkspace(u.id, u.name, u.email);
+  const activeWorkspaceId = await getActiveWorkspaceId(u.id, reqHeaders, personalWsId);
+
   return {
     ok: true,
     ctx: { accountUserId: u.id },
-    team: { userId: u.id, role, email: u.email, ipAddress },
+    team: {
+      userId: u.id,
+      role,
+      email: u.email,
+      name: u.name || u.email.split("@")[0] || "Builder",
+      ipAddress,
+      activeWorkspaceId,
+    },
   };
 }
 
 /**
- * Enforces per-user project ownership on `/projects/:projectId/*` routes and guards
- * operator account-wide mutations behind admin role.
+ * Enforces workspace membership + role permissions on `/projects/:projectId/*` routes
+ * and guards operator account-wide mutations behind admin role.
  */
 export async function enforceProjectScope(
   team: VcaasTeam,
@@ -150,15 +169,24 @@ export async function enforceProjectScope(
   }
 
   const projectId = decodeURIComponent(second);
-  const [owned] = await getDb()
-    .select({ id: userProjects.id })
-    .from(userProjects)
-    .where(and(eq(userProjects.userId, team.userId), eq(userProjects.vcaasProjectId, projectId)))
-    .limit(1);
+  const access = await getProjectAccess(team.userId, projectId);
 
-  if (!owned) {
+  if (!access.allowed) {
     return NextResponse.json(
       { ok: false, error: "Project not found or access denied.", code: "PROJECT_NOT_FOUND" },
+      { status: 403 }
+    );
+  }
+
+  const upperMethod = method.toUpperCase();
+  const isMutation = upperMethod !== "GET" && upperMethod !== "HEAD";
+  if (isMutation && !canEditRole(access.role)) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Viewer role is read-only. Ask a workspace admin for Editor access to run builds or modify this project.",
+        code: "FORBIDDEN",
+      },
       { status: 403 }
     );
   }
@@ -166,11 +194,41 @@ export async function enforceProjectScope(
   return null;
 }
 
-export async function listOwnedProjectIds(userId: string): Promise<Set<string>> {
-  const rows = await getDb()
-    .select({ vcaasProjectId: userProjects.vcaasProjectId })
-    .from(userProjects)
-    .where(eq(userProjects.userId, userId));
+export async function listOwnedProjectIds(userId: string, activeWorkspaceId?: string | null): Promise<Set<string>> {
+  const db = getDb();
+  if (activeWorkspaceId) {
+    const [member] = await db
+      .select({ workspaceId: workspaceMembers.workspaceId })
+      .from(workspaceMembers)
+      .where(and(eq(workspaceMembers.workspaceId, activeWorkspaceId), eq(workspaceMembers.userId, userId)))
+      .limit(1);
+
+    if (member) {
+      const wsRows = await db
+        .select({ vcaasProjectId: userProjects.vcaasProjectId })
+        .from(userProjects)
+        .where(eq(userProjects.workspaceId, activeWorkspaceId));
+      return new Set(wsRows.map((r) => r.vcaasProjectId));
+    }
+  }
+
+  const memberships = await db
+    .select({ workspaceId: workspaceMembers.workspaceId })
+    .from(workspaceMembers)
+    .where(eq(workspaceMembers.userId, userId));
+  const wsIds = memberships.map((m) => m.workspaceId);
+
+  const rows =
+    wsIds.length > 0
+      ? await db
+          .select({ vcaasProjectId: userProjects.vcaasProjectId })
+          .from(userProjects)
+          .where(or(eq(userProjects.userId, userId), inArray(userProjects.workspaceId, wsIds)))
+      : await db
+          .select({ vcaasProjectId: userProjects.vcaasProjectId })
+          .from(userProjects)
+          .where(eq(userProjects.userId, userId));
+
   return new Set(rows.map((r) => r.vcaasProjectId));
 }
 
@@ -178,11 +236,20 @@ export async function recordOwnedProject(
   userId: string,
   vcaasProjectId: string,
   ipAddress?: string | null,
-  action = "project.create"
+  action = "project.create",
+  options?: { workspaceId?: string | null; title?: string; description?: string; category?: string }
 ): Promise<void> {
+  const workspaceId = options?.workspaceId || (await ensurePersonalWorkspace(userId));
   await getDb()
     .insert(userProjects)
-    .values({ userId, vcaasProjectId })
+    .values({
+      userId,
+      vcaasProjectId,
+      workspaceId: workspaceId || null,
+      title: options?.title ?? null,
+      description: options?.description ?? null,
+      category: options?.category ?? null,
+    })
     .onConflictDoNothing();
 
   await recordAuditLog({
@@ -202,7 +269,7 @@ export async function deleteOwnedProject(
 ): Promise<void> {
   await getDb()
     .delete(userProjects)
-    .where(and(eq(userProjects.userId, userId), eq(userProjects.vcaasProjectId, vcaasProjectId)));
+    .where(eq(userProjects.vcaasProjectId, vcaasProjectId));
 
   await recordAuditLog({
     actorUserId: userId,

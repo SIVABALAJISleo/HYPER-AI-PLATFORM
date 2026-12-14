@@ -32,7 +32,7 @@ import { DiffViewer, type DiffSource } from "@/components/workspace/DiffViewer";
 import { Modal } from "@/components/primitives";
 import { ImportOverlay } from "@/components/workspace/ImportOverlay";
 import { PathPicker } from "@/components/workspace/PathPicker";
-import { looksLikePlaceholder } from "@/lib/preview-health";
+import { buildTryToFixPrompt, looksLikePlaceholder, MAX_AUTO_FIX_ATTEMPTS, type PreviewRuntimeError } from "@/lib/preview-health";
 import type { VcaasProject, ConversationMessage, ProjectVersion, AgentRunOptions, AgentInputFile } from "@/lib/vcaas-types";
 import { loadAttachments, saveAttachments } from "@/lib/composer-attachments";
 import { useServerWake } from "@/components/workspace/use-server-wake";
@@ -246,6 +246,13 @@ export default function WorkspacePage() {
   }, []);
   const [figmaConnected, setFigmaConnected] = useState(false);
   const [githubConnected, setGithubConnected] = useState(false);
+  const [runtimeError, setRuntimeError] = useState<PreviewRuntimeError | null>(null);
+  const [autoFixAttempts, setAutoFixAttempts] = useState(0);
+  const [activeEditors, setActiveEditors] = useState<
+    { userId: string; userName: string; userRole: string; activeTab: string; isPrompting: boolean; isSelf: boolean }[]
+  >([]);
+  const [workspaceRole, setWorkspaceRole] = useState<string>("owner");
+  const [busyEditor, setBusyEditor] = useState<{ userName: string } | null>(null);
 
   /**
    * ═══⭐⭐ THE LONG OPERATIONS, AND THE BANNER THAT OWNS THEM ═══════════════
@@ -620,6 +627,45 @@ export default function WorkspacePage() {
     init(); return () => { cancelled = true; stopAgentPolling(); };
   }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Team presence & soft-lock heartbeat (Phase 5)
+  useEffect(() => {
+    let active = true;
+    const isPromptingNow = project?.agentProcessStatus === "init" || sending;
+
+    const beat = async () => {
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/presence`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ activeTab, isPrompting: isPromptingNow }),
+        });
+        if (!res.ok || !active) return;
+        const json = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          data?: {
+            currentRole?: string;
+            activeEditors?: typeof activeEditors;
+            busyEditor?: { userName: string } | null;
+          };
+        } | null;
+        if (active && json?.ok && json.data) {
+          if (json.data.currentRole) setWorkspaceRole(json.data.currentRole);
+          if (Array.isArray(json.data.activeEditors)) setActiveEditors(json.data.activeEditors);
+          setBusyEditor(json.data.busyEditor ?? null);
+        }
+      } catch {
+        // Non-fatal heartbeat
+      }
+    };
+
+    void beat();
+    const interval = setInterval(() => void beat(), 12_000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [projectId, activeTab, project?.agentProcessStatus, sending]);
+
   /**
    * ⚠️ FIGMA'S STATUS IS READ ON MOUNT, NOT WHEN THE MODAL OPENS. `FigmaModal` only
    * loads while `open`, so without this the composer's Figma button read "not connected"
@@ -708,10 +754,51 @@ export default function WorkspacePage() {
     sendingRef.current = false;
   }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleSendPrompt = async (files?: { name: string; url: string; imageDescription: string }[], options?: AgentRunOptions) => {
+  const isViewOnly = workspaceRole === "viewer";
+
+  const handleSendPrompt = async (
+    files?: { name: string; url: string; imageDescription: string }[],
+    options?: AgentRunOptions,
+    overridePrompt?: string
+  ) => {
     if (project?.agentProcessStatus === "init") return;
-    await sendPromptText(prompt, files, options);
+    if (isViewOnly) {
+      toast.error("Viewer role is read-only. Ask a workspace admin for Editor access.");
+      return;
+    }
+    if (busyEditor) {
+      toast.error(`${busyEditor.userName} is currently running an AI build on this project. Wait for their run to finish.`);
+      return;
+    }
+    setAutoFixAttempts(0);
+    setRuntimeError(null);
+    await sendPromptText(overridePrompt ?? prompt, files, options);
   };
+
+  const handleTryFix = useCallback(async (err: PreviewRuntimeError) => {
+    if (project?.agentProcessStatus === "init" || sendingRef.current) return;
+    if (isViewOnly) {
+      toast.error("Viewer role is read-only.");
+      return;
+    }
+    if (busyEditor) {
+      toast.error(`${busyEditor.userName} is currently running an AI build on this project.`);
+      return;
+    }
+    if (autoFixAttempts >= MAX_AUTO_FIX_ATTEMPTS) {
+      toast.error(`Auto-fix safety limit reached (${MAX_AUTO_FIX_ATTEMPTS}/${MAX_AUTO_FIX_ATTEMPTS}). Inspect logs or fix manually.`);
+      return;
+    }
+    setAutoFixAttempts((c) => c + 1);
+    setRuntimeError(null);
+    setChatCollapsed(false);
+    setMobileTab("chat");
+    const structured = buildTryToFixPrompt(err);
+    await sendPromptText(structured, undefined, {
+      ...readRememberedRunOptions(projectId),
+      mode: "build",
+    });
+  }, [project?.agentProcessStatus, autoFixAttempts, projectId, sendPromptText]);
 
   /**
    * ═══⭐⭐ THE AUTOMATIC START ITSELF ═══════════════════════════════════════
@@ -1412,6 +1499,13 @@ export default function WorkspacePage() {
     onGithubStatusChange: setGithubConnected,
     onGithubPull: () => void handleGithubPull(),
     githubPulling,
+    runtimeError,
+    autoFixAttempts,
+    onTryFix: (err: PreviewRuntimeError) => void handleTryFix(err),
+    onDismissRuntimeError: () => {
+      setRuntimeError(null);
+      setAutoFixAttempts(0);
+    },
   };
 
   return (
@@ -1491,11 +1585,41 @@ export default function WorkspacePage() {
               projectId={projectId}
               project={project}
               isDeploying={deploying}
-              isRunning={isBuilding}
-              blockedReason={deploying ? null : operationBusyReason}
+              isRunning={isBuilding || isViewOnly}
+              blockedReason={isViewOnly ? "Viewer role has read-only access." : deploying ? null : operationBusyReason}
               onDeploy={() => void handleDeploy()}
               onOpenDomain={() => setOpenModal("domain")}
+              onFixIssue={(fixPromptText) => {
+                setChatCollapsed(false);
+                setMobileTab("chat");
+                void handleSendPrompt(undefined, { ...readRememberedRunOptions(projectId), mode: "build" }, fixPromptText);
+              }}
             />
+            {activeEditors.filter((e) => !e.isSelf).length > 0 && (
+              <div className="hidden xl:flex items-center gap-1 pl-1" title="Active collaborators">
+                {activeEditors
+                  .filter((e) => !e.isSelf)
+                  .slice(0, 3)
+                  .map((ed) => (
+                    <span
+                      key={ed.userId}
+                      title={`${ed.userName} (${ed.userRole}) viewing ${ed.activeTab}${ed.isPrompting ? " · building" : ""}`}
+                      className={`inline-flex size-7 items-center justify-center rounded-full border text-[11px] font-semibold ${
+                        ed.isPrompting
+                          ? "border-amber-500 bg-amber-500/15 text-amber-700 animate-pulse"
+                          : "border-hairline bg-surface-2 text-ink-2"
+                      }`}
+                    >
+                      {ed.userName.slice(0, 2).toUpperCase()}
+                    </span>
+                  ))}
+              </div>
+            )}
+            {isViewOnly && (
+              <span className="rounded-full border border-hairline bg-surface-2 px-2.5 py-0.5 text-[11px] font-medium text-ink-3">
+                View only
+              </span>
+            )}
           </div>
         </header>
         {/* Desktop main */}
@@ -1524,7 +1648,27 @@ export default function WorkspacePage() {
               is gone before the work is.
             */}
             {/* New-engine projects: paused / emergency stop / database move / last publish failed (renders nothing otherwise). */}
-            <V2Banner project={project} onChanged={() => void fetchProject()} onAskFix={setPrompt} onPublishConfirmed={() => void handleDeploy(true)} />
+            <V2Banner
+              project={project}
+              viewOnly={isViewOnly}
+              onChanged={() => void fetchProject()}
+              onAskFix={(fixText) =>
+                void handleTryFix({
+                  id: `deploy-${Date.now()}`,
+                  message: fixText,
+                  kind: "log",
+                  timestamp: new Date().toISOString(),
+                })
+              }
+              onPublishConfirmed={() => void handleDeploy(true)}
+            />
+            {busyEditor && (
+              <div className="mx-3 mt-2 flex items-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-200">
+                <span>
+                  <strong>{busyEditor.userName}</strong> is currently running an AI task on this project — prompting is temporarily locked to avoid conflicts.
+                </span>
+              </div>
+            )}
             {operation.kind && (
               <div className="px-2 pt-2 sm:px-3">
                 <OperationBanner kind={operation.kind} elapsedMs={operation.elapsedMs} />
@@ -1541,9 +1685,9 @@ export default function WorkspacePage() {
               </div>
             )}
             <div className="bb-hairline m-2 flex-1 overflow-hidden rounded-2xl sm:m-3 sm:ml-0" style={{ background: cardBg }}>
-              {activeTab === "preview" && <PreviewPanel key={previewKey} previewUrl={shownPreviewUrl} cached={previewCached} onRefresh={() => { fetchProject(); setPreviewKey((k) => k + 1); }} loading={isBuilding} buildStage={buildStage} mobilePreview={mobilePreview} iframePath={iframePath} frameRef={previewFrameRef} /* ⭐ Same-origin ONLY while the editor is open — and for the length of an apply, which outlives the panel: dropping the proxy mid-apply would reload the frame and throw away the preview-only edits the user is watching. */ proxiedSrc={visualEditorOpen || visualLocked ? `/api/preview/${encodeURIComponent(projectId)}` : null} />}
+              {activeTab === "preview" && <PreviewPanel key={previewKey} previewUrl={shownPreviewUrl} cached={previewCached} onRefresh={() => { setRuntimeError(null); fetchProject(); setPreviewKey((k) => k + 1); }} loading={isBuilding} buildStage={buildStage} mobilePreview={mobilePreview} iframePath={iframePath} frameRef={previewFrameRef} onRuntimeError={setRuntimeError} /* ⭐ Same-origin ONLY while the editor is open — and for the length of an apply, which outlives the panel: dropping the proxy mid-apply would reload the frame and throw away the preview-only edits the user is watching. */ proxiedSrc={visualEditorOpen || visualLocked ? `/api/preview/${encodeURIComponent(projectId)}` : null} />}
               {activeTab === "code" && <CodePanel projectId={projectId} darkMode={darkMode} onAskAiEdit={handleAskAiEdit} wake={serverWake} onRebuildStarted={() => operation.begin("rebuild")} onRebuildFinished={() => operation.end("rebuild")} />}
-              {activeTab === "more" && <WorkspaceMore project={project} onProjectChanged={() => void fetchProject()} onPublish={() => void handleDeploy()} />}
+              {activeTab === "more" && <WorkspaceMore project={project} onProjectChanged={() => void fetchProject()} onPublish={() => void handleDeploy()} onFixIssue={(fixPromptText) => { setChatCollapsed(false); setMobileTab("chat"); void handleSendPrompt(undefined, { ...readRememberedRunOptions(projectId), mode: "build" }, fixPromptText); }} />}
             </div>
             {/* The unsaved-changes bar owns the whole batch: count, undo, discard and apply. */}
             <VisualChangesBar
@@ -1626,7 +1770,19 @@ export default function WorkspacePage() {
           </div>
         )}
 
-        <V2Banner project={project} onChanged={() => void fetchProject()} onAskFix={(text) => { setPrompt(text); setMobileTab("chat"); }} onPublishConfirmed={() => void handleDeploy(true)} />
+        <V2Banner
+          project={project}
+          onChanged={() => void fetchProject()}
+          onAskFix={(fixText) =>
+            void handleTryFix({
+              id: `deploy-mob-${Date.now()}`,
+              message: fixText,
+              kind: "log",
+              timestamp: new Date().toISOString(),
+            })
+          }
+          onPublishConfirmed={() => void handleDeploy(true)}
+        />
 
         {/* Mobile content area */}
         <div className="flex-1 overflow-hidden" style={{ background: cardBg }}>
@@ -1637,9 +1793,9 @@ export default function WorkspacePage() {
             </div>
           ) : (
             <div className="h-full overflow-hidden">
-              {activeTab === "preview" && <PreviewPanel key={previewKey} previewUrl={shownPreviewUrl} cached={previewCached} onRefresh={() => { fetchProject(); setPreviewKey((k) => k + 1); }} loading={isBuilding} buildStage={buildStage} mobilePreview={false} iframePath={iframePath} />}
+              {activeTab === "preview" && <PreviewPanel key={previewKey} previewUrl={shownPreviewUrl} cached={previewCached} onRefresh={() => { setRuntimeError(null); fetchProject(); setPreviewKey((k) => k + 1); }} loading={isBuilding} buildStage={buildStage} mobilePreview={false} iframePath={iframePath} onRuntimeError={setRuntimeError} />}
               {activeTab === "code" && <CodePanel projectId={projectId} darkMode={darkMode} onAskAiEdit={handleAskAiEdit} wake={serverWake} onRebuildStarted={() => operation.begin("rebuild")} onRebuildFinished={() => operation.end("rebuild")} />}
-              {activeTab === "more" && <WorkspaceMore project={project} onProjectChanged={() => void fetchProject()} onPublish={() => void handleDeploy()} />}
+              {activeTab === "more" && <WorkspaceMore project={project} onProjectChanged={() => void fetchProject()} onPublish={() => void handleDeploy()} onFixIssue={(fixPromptText) => { setChatCollapsed(false); setMobileTab("chat"); void handleSendPrompt(undefined, { ...readRememberedRunOptions(projectId), mode: "build" }, fixPromptText); }} />}
             </div>
           )}
         </div>
@@ -1664,6 +1820,7 @@ export default function WorkspacePage() {
         onOpenChange={open => {
           if (!open) setPublishedHost(null);
         }}
+        projectId={projectId}
         host={publishedHost ?? ""}
         hasCustomDomain={project.customDomain?.status === "active"}
         onOpenDomain={() => {
@@ -1748,6 +1905,10 @@ export default function WorkspacePage() {
             projectId={projectId}
             /* "you haven't published yet" vs "nothing was logged" are different answers. */
             hasBeenDeployed={project.deployment?.status === "success" || Boolean(project.productionProjectUrl)}
+            onTryFix={(err) => {
+              setLogsOpen(false);
+              void handleTryFix(err);
+            }}
           />
         </div>
       </Modal>

@@ -20,7 +20,7 @@ import {
   writeProjectMeta,
   type LocalConversationMessage,
 } from "@/lib/local-ai/store";
-import type { AgentInputFile } from "@/lib/vcaas-types";
+import type { AgentInputFile, AgentMode } from "@/lib/vcaas-types";
 
 const GLOBAL_KEY = "__creable_local_ai_controllers__";
 
@@ -75,6 +75,7 @@ export interface StartLocalRunInput {
   inputFiles?: AgentInputFile[];
   aiProvider?: string;
   aiModel?: string;
+  mode?: AgentMode;
 }
 
 export type StartLocalRunResult =
@@ -124,6 +125,7 @@ export function startLocalAgentRun(input: StartLocalRunInput): StartLocalRunResu
     };
   }
 
+  const mode: AgentMode = input.mode === "plan" || input.mode === "chat" ? input.mode : "build";
   const now = new Date().toISOString();
   const runId = `run_${crypto.randomBytes(6).toString("hex")}`;
   const controller = new AbortController();
@@ -145,11 +147,17 @@ export function startLocalAgentRun(input: StartLocalRunInput): StartLocalRunResu
   meta.lastAiModel = resolved.model;
   meta.lastModifiedAt = now;
   meta.conversation.push(userMsg);
+  const startLabel =
+    mode === "chat"
+      ? `Answering in read-only Chat mode (${labelForProvider(resolved.provider)})…`
+      : mode === "plan"
+      ? `Drafting architectural plan (${labelForProvider(resolved.provider)})…`
+      : `Building with ${labelForProvider(resolved.provider)} (${resolved.model})…`;
   meta.realtimeConversation = [
     {
       id: `msg_${crypto.randomBytes(6).toString("hex")}`,
       author: "agent",
-      message: `Building with ${labelForProvider(resolved.provider)} (${resolved.model})…`,
+      message: startLabel,
       messageType: "starting",
       createdAt: now,
     },
@@ -166,12 +174,13 @@ export function startLocalAgentRun(input: StartLocalRunInput): StartLocalRunResu
     counts: { reads: 0, searches: 0, edits: 0, commands: 0, failedCommands: 0 },
   };
   writeProjectMeta(meta);
-  appendProjectLog(input.projectId, `Started run ${runId} (${resolved.provider}:${resolved.model})`);
+  appendProjectLog(input.projectId, `Started ${mode} run ${runId} (${resolved.provider}:${resolved.model})`);
 
   void executeRun({
     projectId: input.projectId,
     runId,
     prompt: input.prompt,
+    mode,
     provider: resolved.provider,
     model: resolved.model,
     inputFiles: input.inputFiles || [],
@@ -192,13 +201,14 @@ async function executeRun(params: {
   projectId: string;
   runId: string;
   prompt: string;
+  mode: AgentMode;
   provider: LocalAiProviderId;
   model: string;
   inputFiles: AgentInputFile[];
   contextCleared: boolean;
   controller: AbortController;
 }): Promise<void> {
-  const { projectId, runId, prompt, provider, model, inputFiles, contextCleared, controller } = params;
+  const { projectId, runId, prompt, mode, provider, model, inputFiles, contextCleared, controller } = params;
   const controllers = getActiveControllers();
 
   const updateProgress = (updater: (meta: NonNullable<ReturnType<typeof readProjectMeta>>) => void) => {
@@ -243,18 +253,22 @@ async function executeRun(params: {
       provider,
       model,
       prompt,
+      mode,
       existingFiles,
       conversation,
       attachments,
       abortSignal: controller.signal,
     });
 
-    const changes = applyGeneratedChanges(projectId, output.files, output.deletePaths);
-    await syncLocalProjectToDb(projectId, "dev");
+    const isBuild = mode === "build";
+    const changes = isBuild ? applyGeneratedChanges(projectId, output.files, output.deletePaths) : [];
+    if (isBuild) {
+      await syncLocalProjectToDb(projectId, "dev");
+    }
 
     updateProgress((m) => {
       const at = new Date().toISOString();
-      m.currentRun!.stage = "build";
+      m.currentRun!.stage = isBuild ? "build" : "done";
       m.currentRun!.turns = 3;
       m.currentRun!.files = changes;
       for (const ch of changes) {
@@ -268,31 +282,40 @@ async function executeRun(params: {
         });
         if (ch.change === "edit" || ch.change === "create") m.currentRun!.counts.edits += 1;
       }
-      m.currentRun!.steps.push({ at, kind: "command", task: "build", ok: true });
-      m.currentRun!.counts.commands += 1;
+      if (isBuild) {
+        m.currentRun!.steps.push({ at, kind: "command", task: "build", ok: true });
+        m.currentRun!.counts.commands += 1;
+      }
       m.currentRun!.totalSteps = m.currentRun!.steps.length;
       m.currentRun!.build = { ok: true };
     });
 
-    const version = snapshotProjectVersion(projectId, {
-      name: prompt.slice(0, 60) || "AI update",
-      prompt,
-      commitMessage: output.summary.slice(0, 120),
-    });
+    const version = isBuild
+      ? snapshotProjectVersion(projectId, {
+          name: prompt.slice(0, 60) || "AI update",
+          prompt,
+          commitMessage: output.summary.slice(0, 120),
+        })
+      : undefined;
 
     const finishedAt = new Date().toISOString();
     const providerLabel = labelForProvider(provider);
-    const demoNote =
-      provider === "demo"
+    const footerNote =
+      mode === "chat"
+        ? `\n\n_Read-only answer with ${providerLabel} (\`${model}\`) — 0 files edited._`
+        : mode === "plan"
+        ? ""
+        : provider === "demo"
         ? "\n\n_Built with Offline Demo Builder (no external AI key). Add a Gemini, OpenAI, Anthropic, or Totalum key anytime for full LLM generation._"
         : `\n\n_Built with ${providerLabel} (\`${model}\`) — ${changes.length} file${changes.length === 1 ? "" : "s"} updated._`;
     const finishedMsg: LocalConversationMessage = {
       id: `msg_${crypto.randomBytes(6).toString("hex")}`,
       author: "agent",
-      message: `${output.summary}${demoNote}`,
+      message: `${output.summary}${footerNote}`,
       messageType: "finished",
       createdAt: finishedAt,
-      versionId: version._id,
+      ...(version ? { versionId: version._id } : {}),
+      ...(mode !== "build" ? { meta: { kind: mode, mode } } : {}),
     };
 
     const finalMeta = readProjectMeta(projectId);
@@ -303,13 +326,18 @@ async function executeRun(params: {
         finalMeta.currentRun.state = "done";
         finalMeta.currentRun.stage = "done";
         finalMeta.currentRun.finishedAt = finishedAt;
-        finalMeta.currentRun.versionId = version._id;
-        finalMeta.currentRun.previewAt = finishedAt;
+        if (version) finalMeta.currentRun.versionId = version._id;
+        if (isBuild) finalMeta.currentRun.previewAt = finishedAt;
       }
       finalMeta.conversation.push(finishedMsg);
       finalMeta.realtimeConversation = [finishedMsg];
       writeProjectMeta(finalMeta);
-      appendProjectLog(projectId, `Run ${runId} completed (${version._id}, ${changes.length} files).`);
+      appendProjectLog(
+        projectId,
+        isBuild && version
+          ? `Run ${runId} completed (${version._id}, ${changes.length} files).`
+          : `Run ${runId} (${mode} mode) completed.`
+      );
     }
   } catch (err) {
     const isAbort = controller.signal.aborted || (err instanceof Error && err.name === "AbortError");

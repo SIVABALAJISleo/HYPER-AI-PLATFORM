@@ -1,6 +1,7 @@
 import {
   boolean,
   index,
+  integer,
   jsonb,
   numeric,
   pgTable,
@@ -79,7 +80,63 @@ export const verification = pgTable(
   (table) => [index("verification_identifier_idx").on(table.identifier)]
 );
 
-// ── Multi-tenant ownership, quotas, ledger, and audit logs ──────────────────
+// ── Workspaces, memberships, invites, and multi-tenant project ownership ────
+
+export const workspaces = pgTable(
+  "workspaces",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    name: text("name").notNull(),
+    slug: text("slug").notNull().unique(),
+    ownerUserId: text("owner_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    plan: text("plan").notNull().default("free"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("workspaces_owner_idx").on(table.ownerUserId)]
+);
+
+export const workspaceMembers = pgTable(
+  "workspace_members",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    role: text("role").notNull().default("editor"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("workspace_members_ws_user_uidx").on(table.workspaceId, table.userId),
+    index("workspace_members_user_idx").on(table.userId),
+  ]
+);
+
+export const workspaceInvites = pgTable(
+  "workspace_invites",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    role: text("role").notNull().default("editor"),
+    token: text("token").notNull().unique(),
+    invitedByUserId: text("invited_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("workspace_invites_ws_idx").on(table.workspaceId),
+    index("workspace_invites_email_idx").on(table.email),
+  ]
+);
 
 export const userProjects = pgTable(
   "user_projects",
@@ -88,13 +145,44 @@ export const userProjects = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    workspaceId: uuid("workspace_id").references(() => workspaces.id, { onDelete: "set null" }),
     vcaasProjectId: text("vcaas_project_id").notNull(),
+    title: text("title"),
+    description: text("description"),
+    category: text("category"),
+    previewImageUrl: text("preview_image_url"),
+    isPublic: boolean("is_public").notNull().default(false),
+    remixCount: integer("remix_count").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     uniqueIndex("user_projects_user_vcaas_uidx").on(table.userId, table.vcaasProjectId),
     uniqueIndex("user_projects_vcaas_project_uidx").on(table.vcaasProjectId),
     index("user_projects_user_idx").on(table.userId),
+    index("user_projects_ws_idx").on(table.workspaceId),
+    index("user_projects_public_idx").on(table.isPublic),
+  ]
+);
+
+export const projects = userProjects;
+
+export const projectPresence = pgTable(
+  "project_presence",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    vcaasProjectId: text("vcaas_project_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    userName: text("user_name").notNull(),
+    userRole: text("user_role").notNull().default("editor"),
+    activeTab: text("active_tab").notNull().default("preview"),
+    isPrompting: boolean("is_prompting").notNull().default(false),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("project_presence_proj_user_uidx").on(table.vcaasProjectId, table.userId),
+    index("project_presence_proj_seen_idx").on(table.vcaasProjectId, table.lastSeenAt),
   ]
 );
 
@@ -160,7 +248,13 @@ export const schema = {
   session,
   account,
   verification,
+  workspaces,
+  workspaceMembers,
+  workspaceInvites,
   userProjects,
+  projects,
+  projectPresence,
+  localProjectSnapshots,
   userQuotas,
   creditLedger,
   auditLogs,

@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { RefObject } from "react";
 import { Monitor, Loader2, Archive } from "lucide-react";
 import { BuildingLoader } from "@/components/workspace/BuildingLoader";
+import type { PreviewRuntimeError } from "@/lib/preview-health";
+import { PREVIEW_ERROR_MESSAGE } from "@/lib/preview-proxy";
 
 interface PreviewPanelProps {
   previewUrl: string | null;
@@ -12,31 +14,63 @@ interface PreviewPanelProps {
   mobilePreview?: boolean;
   iframePath?: string;
   cached?: boolean;
-  /**
-   * ═══⭐⭐ THE SAME-ORIGIN PREVIEW, AND WHY IT EXISTS ═══════════════════════
-   *
-   * ⚠️ THE VISUAL EDITOR CANNOT WORK ON A CROSS-ORIGIN FRAME. It selects elements,
-   * reads computed styles and applies live text edits by SCRIPTING the previewed
-   * document, and the browser forbids all of that across origins — no amount of
-   * `sandbox` flags changes it. `/api/preview/{projectId}` re-serves the project
-   * through this app, so the document becomes same-origin and scriptable.
-   *
-   * ⚠️ IT IS USED ONLY WHILE THE EDITOR IS OPEN. Normal viewing keeps the direct
-   * URL: the proxy costs a round trip per asset and rewrites the HTML, and neither
-   * is worth paying for a preview nobody is editing.
-   */
   proxiedSrc?: string | null;
-  /** The editor needs the element to `postMessage` to its injected agent. */
   frameRef?: RefObject<HTMLIFrameElement | null>;
-  /** The run's stage in words (new engine), shown under the building loader. */
   buildStage?: string | null;
+  onRuntimeError?: (error: PreviewRuntimeError) => void;
 }
 
-export function PreviewPanel({ previewUrl, onRefresh, loading, mobilePreview = false, iframePath = "/", cached = false, proxiedSrc, frameRef, buildStage }: PreviewPanelProps) {
+export function PreviewPanel({ previewUrl, onRefresh, loading, mobilePreview = false, iframePath = "/", cached = false, proxiedSrc, frameRef, buildStage, onRuntimeError }: PreviewPanelProps) {
   const [iframeLoading, setIframeLoading] = useState(true);
   /** ⚠️ The proxy wins when present — see `proxiedSrc`. */
   const base = (proxiedSrc || previewUrl || "").replace(/\/$/, "");
   const fullIframeUrl = base ? `${base}${iframePath === "/" ? "" : iframePath}` : null;
+
+  useEffect(() => {
+    if (!onRuntimeError) return;
+    let previewOrigin = "";
+    try {
+      if (previewUrl) {
+        previewOrigin = new URL(previewUrl, window.location.origin).origin;
+      }
+    } catch {
+      previewOrigin = "";
+    }
+
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin && (!previewOrigin || event.origin !== previewOrigin)) {
+        return;
+      }
+      const data = event.data as {
+        type?: string;
+        payload?: {
+          kind?: "runtime" | "promise" | "overlay" | "log";
+          message?: string;
+          stack?: string;
+          source?: string;
+          line?: number;
+          col?: number;
+          route?: string;
+        };
+      } | null;
+      if (!data || data.type !== PREVIEW_ERROR_MESSAGE || !data.payload?.message) return;
+
+      onRuntimeError({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        message: data.payload.message,
+        stack: data.payload.stack,
+        source: data.payload.source,
+        line: data.payload.line,
+        col: data.payload.col,
+        route: data.payload.route || iframePath,
+        kind: data.payload.kind || "runtime",
+        timestamp: new Date().toISOString(),
+      });
+    };
+
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [onRuntimeError, previewUrl, iframePath]);
 
   return (
     <div className="h-full flex flex-col overflow-hidden">

@@ -1,11 +1,15 @@
 "use client";
 
 import * as React from "react";
-import { ExternalLinkIcon, GlobeIcon, PartyPopperIcon } from "lucide-react";
+import { ExternalLinkIcon, GlobeIcon, PartyPopperIcon, SparklesIcon } from "lucide-react";
 import { CopyButton, Modal, StatusPill } from "@/components/primitives";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { useT } from "@/i18n";
+import { TEMPLATE_CATEGORIES } from "@/lib/hyper-templates";
 import { toAbsoluteProjectUrl } from "@/lib/project-status";
+import { toast } from "sonner";
 
 /**
  * ═══ "YOUR PROJECT IS LIVE" ═════════════════════════════════════════════════
@@ -34,6 +38,7 @@ export function PublishedModal({
     open,
     onOpenChange,
     host,
+    projectId,
     /** Opens the custom-domain dialog. Absent ⇒ the row is not offered. */
     onOpenDomain,
     /** `true` when a custom domain is already serving this project. */
@@ -43,11 +48,61 @@ export function PublishedModal({
     onOpenChange: (open: boolean) => void;
     /** Hostname without a scheme, e.g. `my-app.totalum-project.com`. */
     host: string;
+    projectId?: string;
     onOpenDomain?: () => void;
     hasCustomDomain?: boolean;
 }) {
     const t = useT();
     const url = toAbsoluteProjectUrl(host) || `https://${host}`;
+    const [isPublic, setIsPublic] = React.useState(false);
+    const [category, setCategory] = React.useState("SaaS & Dashboards");
+    const [savingShowcase, setSavingShowcase] = React.useState(false);
+
+    React.useEffect(() => {
+        if (!open || !projectId) return;
+        let cancelled = false;
+        void (async () => {
+            try {
+                const res = await fetch(`/api/showcase?projectId=${encodeURIComponent(projectId)}`, { cache: "no-store" });
+                const json = (await res.json().catch(() => null)) as {
+                    ok?: boolean;
+                    data?: { isPublic?: boolean; category?: string | null } | null;
+                } | null;
+                if (!cancelled && res.ok && json?.ok && json.data) {
+                    setIsPublic(Boolean(json.data.isPublic));
+                    if (json.data.category) setCategory(json.data.category);
+                }
+            } catch {
+                // ignore
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [open, projectId]);
+
+    const updateShowcase = async (nextPublic: boolean, nextCategory: string) => {
+        if (!projectId) return;
+        setSavingShowcase(true);
+        try {
+            const res = await fetch("/api/showcase", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ projectId, isPublic: nextPublic, category: nextCategory }),
+            });
+            if (res.ok) {
+                setIsPublic(nextPublic);
+                setCategory(nextCategory);
+                toast.success(nextPublic ? "Published to Community Showcase!" : "Removed from Community Showcase");
+            } else {
+                toast.error("Could not update Showcase settings.");
+            }
+        } catch {
+            toast.error("Could not update Showcase settings.");
+        } finally {
+            setSavingShowcase(false);
+        }
+    };
 
     return (
         <Modal
@@ -98,6 +153,50 @@ export function PublishedModal({
                 <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
                     {t("workspace.published.note")}
                 </p>
+
+                {projectId ? (
+                    <section className="rounded-xl border p-3.5 space-y-3 bg-surface-sunken/40">
+                        <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-start gap-2.5 min-w-0">
+                                <SparklesIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+                                <div>
+                                    <Label htmlFor="publish-showcase-toggle" className="text-sm font-medium cursor-pointer">
+                                        Publish to Showcase
+                                    </Label>
+                                    <p className="text-xs text-muted-foreground">
+                                        Let other builders discover and remix your project in one click.
+                                    </p>
+                                </div>
+                            </div>
+                            <Switch
+                                id="publish-showcase-toggle"
+                                checked={isPublic}
+                                disabled={savingShowcase}
+                                onCheckedChange={(checked) => void updateShowcase(checked, category)}
+                            />
+                        </div>
+                        {isPublic ? (
+                            <div className="flex items-center justify-between gap-2 border-t pt-2.5">
+                                <Label htmlFor="showcase-category" className="text-xs text-muted-foreground">
+                                    Category
+                                </Label>
+                                <select
+                                    id="showcase-category"
+                                    value={category}
+                                    disabled={savingShowcase}
+                                    onChange={(e) => void updateShowcase(isPublic, e.target.value)}
+                                    className="h-8 rounded-lg border bg-background px-2.5 text-xs"
+                                >
+                                    {TEMPLATE_CATEGORIES.filter((c) => c !== "All").map((cat) => (
+                                        <option key={cat} value={cat}>
+                                            {cat}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        ) : null}
+                    </section>
+                ) : null}
 
                 {/*
                   ⚠️ THE DOMAIN OFFER IS SUPPRESSED ONCE THERE IS ONE. Suggesting a

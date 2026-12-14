@@ -18,6 +18,7 @@ import {
 import { recordAuditLog } from "@/lib/audit";
 import { isBotBlocked, verifyHumanBotId } from "@/lib/bot-protection";
 import { refundCredits, reserveCredits, resolveVcaasCreditCost } from "@/lib/credits";
+import { shouldUseLocalEngine } from "@/lib/local-ai/providers";
 import { normalizeVcaasError, toErrorEnvelope } from "@/lib/vcaas-errors";
 import { getVcaasApiKey, vcaasRequest, VcaasPathError } from "@/lib/vcaas-server";
 
@@ -68,7 +69,21 @@ async function handleRequest(
       ? decodeURIComponent(path[1])
       : null;
 
-  const creditCost = resolveVcaasCreditCost(req.method, path);
+  let body: string | undefined;
+  let parsedBody: Record<string, unknown> | null = null;
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    try {
+      const text = await req.text();
+      if (text) {
+        body = text;
+        parsedBody = JSON.parse(text) as Record<string, unknown>;
+      }
+    } catch {
+      // Non-JSON or empty body
+    }
+  }
+
+  const creditCost = resolveVcaasCreditCost(req.method, path, parsedBody);
   let reservationId: string | null = null;
 
   if (creditCost > 0) {
@@ -107,13 +122,17 @@ async function handleRequest(
     const queryString = url.searchParams.toString();
     const fullPath = queryString ? `${vcaasPath}?${queryString}` : vcaasPath;
 
-    let body: string | undefined;
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      try {
-        const text = await req.text();
-        if (text) body = text;
-      } catch {
-        // No body
+    if (!shouldUseLocalEngine() && parsedBody && req.method === "POST" && path[0] === "projects" && path.slice(2).join("/") === "agent/start") {
+      const mode = parsedBody.mode;
+      if (mode === "chat" || mode === "plan") {
+        const clone = { ...parsedBody };
+        delete clone.mode;
+        const originalPrompt = typeof clone.prompt === "string" ? clone.prompt : "";
+        clone.prompt =
+          mode === "chat"
+            ? `[READ-ONLY CHAT MODE — DO NOT modify, create, or delete any files. Answer strictly from the existing codebase context:]\n\n${originalPrompt}`
+            : `[ARCHITECTURAL PLAN MODE — DO NOT modify or write code files yet. Reply with a structured Markdown specification listing Overview, Files to Touch, Schema Changes, UI Routes, and Step-by-step Build Plan:]\n\n${originalPrompt}`;
+        body = JSON.stringify(clone);
       }
     }
 
@@ -166,13 +185,23 @@ async function handleRequest(
           auth.team.userId,
           createdId,
           auth.team.ipAddress,
-          joined === "projects/launch" ? "project.launch" : "project.create"
+          joined === "projects/launch" ? "project.launch" : "project.create",
+          {
+            workspaceId: auth.team.activeWorkspaceId,
+            title: typeof parsedBody?.label === "string" ? parsedBody.label : undefined,
+            description:
+              typeof parsedBody?.description === "string"
+                ? parsedBody.description
+                : typeof parsedBody?.prompt === "string"
+                ? parsedBody.prompt.slice(0, 200)
+                : undefined,
+          }
         );
       }
     } else if (req.method === "DELETE" && path[0] === "projects" && path.length === 2 && targetProjectId) {
       await deleteOwnedProject(auth.team.userId, targetProjectId, auth.team.ipAddress);
     } else if (req.method === "GET" && joined === "projects" && Array.isArray(json.data)) {
-      const owned = await listOwnedProjectIds(auth.team.userId);
+      const owned = await listOwnedProjectIds(auth.team.userId, auth.team.activeWorkspaceId);
       json.data = json.data.filter(
         (item): item is { projectId: string } =>
           Boolean(item && typeof item === "object" && "projectId" in item && owned.has(String((item as { projectId: unknown }).projectId)))
@@ -180,7 +209,7 @@ async function handleRequest(
     } else if (req.method === "GET" && joined === "projects/credit-limits/at-limit" && json.data && typeof json.data === "object") {
       const payloadObj = json.data as { projects?: unknown[] };
       if (Array.isArray(payloadObj.projects)) {
-        const owned = await listOwnedProjectIds(auth.team.userId);
+        const owned = await listOwnedProjectIds(auth.team.userId, auth.team.activeWorkspaceId);
         payloadObj.projects = payloadObj.projects.filter(
           (item) => Boolean(item && typeof item === "object" && "projectId" in item && owned.has(String((item as { projectId: unknown }).projectId)))
         );

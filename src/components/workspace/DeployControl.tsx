@@ -21,6 +21,7 @@ import { usePrice } from "@/components/credits/CreditsProvider";
 import { cn } from "@/lib/utils";
 import type { VcaasProject } from "@/lib/vcaas-types";
 import { DomainPendingBadge, DomainProgressCompact } from "./DomainProgress";
+import { SecurityPanel } from "./SecurityPanel";
 
 /**
  * ═══ THE PUBLISH DIALOG ═════════════════════════════════════════════════════
@@ -94,6 +95,7 @@ export interface DeployControlProps {
     blockedReason?: string | null;
     onDeploy: () => void;
     onOpenDomain: () => void;
+    onFixIssue?: (prompt: string) => void;
 }
 
 export function DeployControl({
@@ -104,6 +106,7 @@ export function DeployControl({
     blockedReason = null,
     onDeploy,
     onOpenDomain,
+    onFixIssue,
 }: DeployControlProps) {
     const t = useT();
     const price = usePrice();
@@ -276,6 +279,26 @@ export function DeployControl({
                                 {t("workspace.deploy.costNotice", { price: price("CREATE_DEPLOYMENT", engineOf(project)) })}
                             </Fact>
                         </ul>
+                    </section>
+
+                    {/* ── Pre-publish security check ────────────────────────── */}
+                    <section>
+                        <h3 className="text-2xs text-muted-foreground mb-2.5 font-medium tracking-wider uppercase">
+                            Pre-Publish Security Scan
+                        </h3>
+                        <SecurityPanel
+                            projectId={projectId}
+                            compact
+                            autoRun={open}
+                            onFixIssue={
+                                onFixIssue
+                                    ? (promptText) => {
+                                          setOpen(false);
+                                          onFixIssue(promptText);
+                                      }
+                                    : undefined
+                            }
+                        />
                     </section>
 
                     {/* ── Custom domain ─────────────────────────────────────── */}

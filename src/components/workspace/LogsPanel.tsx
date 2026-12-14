@@ -37,7 +37,9 @@ import {
 import { toast } from "@/lib/toast";
 import { vcaasApi } from "@/lib/vcaas";
 import type { VcaasErrorCode } from "@/lib/vcaas-errors";
+import type { PreviewRuntimeError } from "@/lib/preview-health";
 import { cn } from "@/lib/utils";
+import { WandSparklesIcon } from "lucide-react";
 
 /**
  * THE SERVER LOGS — DEVELOPMENT **AND** PRODUCTION (Feature F9).
@@ -145,9 +147,11 @@ export interface LogsPanelProps {
      * dev rate and the copy states the real delay.
      */
     engineV2?: boolean;
+    /** Optional one-click Try to Fix handler for error log entries. */
+    onTryFix?: (error: PreviewRuntimeError) => void;
 }
 
-export function LogsPanel({ projectId, hasBeenDeployed, engineV2 = false }: LogsPanelProps) {
+export function LogsPanel({ projectId, hasBeenDeployed, engineV2 = false, onTryFix }: LogsPanelProps) {
     /** The v2 variant of a production string, when there is one. */
     const prodKey = (key: "prodHint" | "autoRefreshHintProd" | "emptyProdDescription") =>
         `workspace.logs.${key}${engineV2 ? "V2" : ""}` as const;
@@ -687,11 +691,29 @@ export function LogsPanel({ projectId, hasBeenDeployed, engineV2 = false }: Logs
                                             <div
                                                 key={index}
                                                 className={cn(
+                                                    "group flex items-start gap-2 rounded px-1 hover:bg-black/[0.03]",
                                                     LEVEL_CLASS[line.level],
                                                     line.heading && "mt-1.5 font-medium first:mt-0"
                                                 )}
                                             >
-                                                {line.text || " "}
+                                                <span className="min-w-0 flex-1">{line.text || " "}</span>
+                                                {onTryFix && line.level === "error" && line.text.trim() ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            onTryFix({
+                                                                id: `log-${index}-${Date.now()}`,
+                                                                message: line.text.trim(),
+                                                                kind: "log",
+                                                                timestamp: new Date().toISOString(),
+                                                            })
+                                                        }
+                                                        className="inline-flex shrink-0 items-center gap-1 rounded bg-rose-500/15 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-rose-700 hover:bg-rose-500/25 dark:text-rose-300"
+                                                    >
+                                                        <WandSparklesIcon className="size-2.5" />
+                                                        Try to Fix
+                                                    </button>
+                                                ) : null}
                                             </div>
                                         ))}
                                     </pre>

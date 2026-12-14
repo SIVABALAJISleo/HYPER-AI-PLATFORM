@@ -9,6 +9,7 @@ import type { VcaasProject } from "@/lib/vcaas-types";
 import { SqlDatabasePanel } from "../database-v2/SqlDatabasePanel";
 import { LogsPanel } from "../LogsPanel";
 import { SecretsModal } from "../SecretsModal";
+import { SecurityPanel } from "../SecurityPanel";
 import { CronJobsModal } from "./CronJobsModal";
 import { MobilePanel } from "./MobilePanel";
 import { MoreView, type MoreSection } from "./MoreView";
@@ -33,11 +34,13 @@ export function WorkspaceMore({
     project,
     onProjectChanged,
     onPublish,
+    onFixIssue,
 }: {
     project: VcaasProject;
     onProjectChanged: () => void;
     /** Payments asks for a publish once it is set up; the page owns the publish (and its banner). */
     onPublish: () => void;
+    onFixIssue?: (prompt: string) => void;
 }) {
     const t = useT();
     const [section, setSection] = React.useState<MoreSection>("database");
@@ -52,6 +55,16 @@ export function WorkspaceMore({
         <MoreView section={section} onSection={setSection}>
             {section === "database" ? (
                 <SqlDatabasePanel project={project} />
+            ) : section === "security" ? (
+                <div className="space-y-4">
+                    <div>
+                        <h2 className="text-lg font-semibold">Security Center</h2>
+                        <p className="text-sm text-muted-foreground">
+                            Static analysis across generated files before deploying to production.
+                        </p>
+                    </div>
+                    <SecurityPanel projectId={projectId} onFixIssue={onFixIssue} />
+                </div>
             ) : section === "analytics" ? (
                 <SiteAnalyticsModal open onOpenChange={noop} projectId={projectId} published={published} />
             ) : section === "usage" ? (

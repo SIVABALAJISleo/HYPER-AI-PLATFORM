@@ -18,8 +18,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useT } from "@/i18n";
 import { usePrice } from "@/components/credits/CreditsProvider";
 import { cn } from "@/lib/utils";
-import type { AgentEffort, AgentModel, AgentModelTier, AgentRunOptions } from "@/lib/vcaas-types";
-import { EFFORTS, normalizeRunOptions, selectedTier, V2_FAST_MODE_AVAILABLE, visibleTiers } from "@/lib/run-options";
+import type { AgentEffort, AgentMode, AgentModel, AgentModelTier, AgentRunOptions } from "@/lib/vcaas-types";
+import { AGENT_MODES, EFFORTS, normalizeRunOptions, selectedTier, V2_FAST_MODE_AVAILABLE, visibleTiers } from "@/lib/run-options";
 
 /**
  * Model / effort / fast-mode picker for the chat composer's tool tray (legacy). On a v2 project it
@@ -71,6 +71,10 @@ export function RunOptionsMenu({ value, onChange, disabled, onClearContext, clea
         const nextModel: AgentModel = next === "sonnet" ? "sonnet" : "opus";
         onChange(normalizeRunOptions({ ...value, model: nextModel }));
     };
+    const setMode = (next: string) => {
+        const nextMode: AgentMode = next === "plan" || next === "chat" ? next : "build";
+        onChange(normalizeRunOptions({ ...value, mode: nextMode === "build" ? undefined : nextMode }));
+    };
     const setTier = (next: string) => {
         onChange(normalizeRunOptions({ ...value, model: undefined, modelTier: next as AgentModelTier }));
     };
@@ -114,6 +118,15 @@ export function RunOptionsMenu({ value, onChange, disabled, onClearContext, clea
             </Tooltip>
 
             <DropdownMenuContent align="start" className="w-72">
+                <DropdownMenuLabel>Execution mode</DropdownMenuLabel>
+                <DropdownMenuRadioGroup value={value.mode ?? "build"} onValueChange={setMode}>
+                    {AGENT_MODES.map(m => (
+                        <DropdownMenuRadioItem key={m} value={m} className="flex-col items-start gap-0.5">
+                            <span className="capitalize">{m === "chat" ? "Chat (read-only · 0 credits)" : m === "plan" ? "Plan (architect first · 1 credit)" : "Build (write code & preview)"}</span>
+                        </DropdownMenuRadioItem>
+                    ))}
+                </DropdownMenuRadioGroup>
+                <DropdownMenuSeparator />
                 <p className="text-muted-foreground px-2 pt-1.5 pb-1 text-xs leading-snug">
                     {t(v2 ? "engineV2.runTier.note" : "workspace.chat.runOptions.autoNote")}
                 </p>
@@ -245,6 +258,8 @@ export function RunOptionsChips({ value, onChange, disabled, className, v2 = fal
     // This app does not know the account's plan; a budget-only account is refused by the API, not hidden here.
     const cheapOnly = false;
     const chips: { key: string; label: string; clear: () => void }[] = [];
+    if (value.mode === "plan") chips.push({ key: "mode-plan", label: "Plan mode", clear: () => onChange(normalizeRunOptions({ ...value, mode: undefined })) });
+    if (value.mode === "chat") chips.push({ key: "mode-chat", label: "Chat mode (read-only)", clear: () => onChange(normalizeRunOptions({ ...value, mode: undefined })) });
     if (v2 && !cheapOnly && selectedTier(value) !== "auto") chips.push({ key: "tier", label: t(`engineV2.runTier.${value.modelTier}`), clear: () => onChange({}) });
     if (!v2 && value.model === "sonnet") chips.push({ key: "model", label: t("workspace.chat.runOptions.modelSonnet"), clear: () => onChange(normalizeRunOptions({ ...value, model: undefined })) });
     if (!v2 && value.effort) chips.push({ key: "effort", label: t("workspace.chat.runOptions.chipEffort", { level: t(`workspace.chat.runOptions.effort_${value.effort}`) }), clear: () => onChange(normalizeRunOptions({ ...value, effort: undefined })) });

@@ -9,6 +9,8 @@ import {
 } from "@/lib/ai-provider-types";
 import { generateDemoAppFiles } from "@/lib/local-ai/demo-generator";
 
+import type { AgentMode } from "@/lib/vcaas-types";
+
 export interface GeneratedFileChange {
   path: string;
   content: string;
@@ -32,6 +34,7 @@ export interface GenerateAppParams {
   provider: LocalAiProviderId;
   model?: string;
   prompt: string;
+  mode?: AgentMode;
   existingFiles: Record<string, string>;
   conversation: { author: "user" | "agent"; message: string }[];
   attachments?: LocalAttachmentPayload[];
@@ -176,7 +179,44 @@ export function sanitizeGeneratedPath(rawPath: string): string | null {
   return segments.join("/");
 }
 
-function buildSystemPrompt(): string {
+function buildSystemPrompt(mode: AgentMode = "build"): string {
+  if (mode === "chat") {
+    return [
+      "You are HYPER AI in READ-ONLY CHAT MODE.",
+      "Do NOT modify, create, or delete any project files. Always return \"files\": [] and \"deletePaths\": [].",
+      "Answer the user's question accurately, concisely, and strictly from the provided CURRENT PROJECT FILES and RECENT CONVERSATION.",
+      "",
+      "OUTPUT FORMAT — return ONLY a single valid JSON object with this exact shape:",
+      "{",
+      '  "summary": "Your detailed Markdown answer referencing exact file paths, components, and behavior found in the codebase.",',
+      '  "files": [],',
+      '  "deletePaths": []',
+      "}",
+    ].join("\n");
+  }
+
+  if (mode === "plan") {
+    return [
+      "You are HYPER AI in ARCHITECTURAL PLAN MODE (Read-Only Specification).",
+      "CRITICAL: Do NOT write, modify, or return code files yet. Always return \"files\": [] and \"deletePaths\": [].",
+      "Analyze CURRENT PROJECT FILES and produce a clear, concrete, reviewable Markdown architectural plan inside \"summary\" so the user can approve and build it next.",
+      "",
+      "The Markdown plan MUST include sections:",
+      "## Overview",
+      "## Files to Create & Modify",
+      "## Data & State / Schema Changes",
+      "## UI Routes & Components",
+      "## Implementation Steps",
+      "",
+      "OUTPUT FORMAT — return ONLY a single valid JSON object with this exact shape:",
+      "{",
+      '  "summary": "## Overview\\n...full structured Markdown plan...",',
+      '  "files": [],',
+      '  "deletePaths": []',
+      "}",
+    ].join("\n");
+  }
+
   return [
     "You are HYPER AI, an expert full-stack web designer and front-end engineer.",
     "Your job is to build or update complete, interactive, visually polished web applications from the user's prompt.",
@@ -279,9 +319,12 @@ function extractFirstJsonObject(text: string): string | null {
   return null;
 }
 
-export function parseAiJsonResponse(rawText: string): GeneratedAppOutput {
+export function parseAiJsonResponse(rawText: string, allowEmptyFiles = false): GeneratedAppOutput {
   const jsonStr = extractFirstJsonObject(rawText);
   if (!jsonStr) {
+    if (allowEmptyFiles && rawText.trim()) {
+      return { summary: rawText.trim(), files: [], deletePaths: [] };
+    }
     throw new Error("The AI response did not contain a valid JSON project payload.");
   }
 
@@ -292,25 +335,30 @@ export function parseAiJsonResponse(rawText: string): GeneratedAppOutput {
   };
 
   if (!Array.isArray(parsed.files)) {
+    if (allowEmptyFiles && typeof parsed.summary === "string" && parsed.summary.trim()) {
+      return { summary: parsed.summary.trim(), files: [], deletePaths: [] };
+    }
     throw new Error("The AI response JSON is missing a `files` array.");
   }
 
   const files: GeneratedFileChange[] = [];
-  for (const item of parsed.files) {
-    if (!item || typeof item !== "object") continue;
-    const rec = item as { path?: unknown; content?: unknown };
-    if (typeof rec.path !== "string" || typeof rec.content !== "string") continue;
-    const safePath = sanitizeGeneratedPath(rec.path);
-    if (!safePath) continue;
-    files.push({ path: safePath, content: rec.content });
+  if (!allowEmptyFiles) {
+    for (const item of parsed.files) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as { path?: unknown; content?: unknown };
+      if (typeof rec.path !== "string" || typeof rec.content !== "string") continue;
+      const safePath = sanitizeGeneratedPath(rec.path);
+      if (!safePath) continue;
+      files.push({ path: safePath, content: rec.content });
+    }
   }
 
-  if (files.length === 0) {
+  if (files.length === 0 && !allowEmptyFiles) {
     throw new Error("The AI response contained no valid files to write.");
   }
 
   const deletePaths: string[] = [];
-  if (Array.isArray(parsed.deletePaths)) {
+  if (!allowEmptyFiles && Array.isArray(parsed.deletePaths)) {
     for (const p of parsed.deletePaths) {
       if (typeof p !== "string") continue;
       const safe = sanitizeGeneratedPath(p);
@@ -510,18 +558,57 @@ async function callProviderOnce(
 }
 
 export async function generateAppFiles(params: GenerateAppParams): Promise<GeneratedAppOutput> {
+  const mode: AgentMode = params.mode === "plan" || params.mode === "chat" ? params.mode : "build";
+  const allowEmpty = mode !== "build";
+
   if (params.provider === "demo") {
+    if (mode === "chat") {
+      const paths = Object.keys(params.existingFiles).sort();
+      return {
+        summary: `**Project Files Overview (Read-Only Chat):**\n\nThis project currently has **${paths.length} file${paths.length === 1 ? "" : "s"}**: ${paths.map((p) => `\`${p}\``).join(", ") || "none yet"}.\n\nConfigure a Gemini, OpenAI, Anthropic, Groq, Mistral, or OpenRouter API key for deep code Q&A on your question: _"${params.prompt.slice(0, 140)}"_.`,
+        files: [],
+        deletePaths: [],
+      };
+    }
+    if (mode === "plan") {
+      const paths = Object.keys(params.existingFiles).sort();
+      return {
+        summary: [
+          `## Overview`,
+          `Architectural plan for: **${params.prompt.slice(0, 200)}**`,
+          ``,
+          `## Files to Create & Modify`,
+          `- \`index.html\` — Semantic responsive layout, interactive controls, and clean navigation`,
+          `- \`styles.css\` — Custom typography, color tokens, and layout utility polish`,
+          `- \`app.js\` — Client-side state management, filtering, and local persistence`,
+          ...(paths.length > 0 ? [`- Existing files inspected: ${paths.slice(0, 6).map((p) => `\`${p}\``).join(", ")}`] : []),
+          ``,
+          `## Data & State / Schema Changes`,
+          `- Local structured state with instant updates and form validation`,
+          ``,
+          `## UI Routes & Components`,
+          `- Primary workspace view, interactive cards, filter/search controls, and responsive detail modal`,
+          ``,
+          `## Implementation Steps`,
+          `1. Build semantic HTML structure and Tailwind utility layout in \`index.html\``,
+          `2. Add interactive event handlers and local persistence in \`app.js\``,
+          `3. Style cohesive light/dark accents and transitions in \`styles.css\``,
+        ].join("\n"),
+        files: [],
+        deletePaths: [],
+      };
+    }
     return generateDemoAppFiles(params.prompt, params.existingFiles);
   }
 
   const model = params.model || defaultModelForProvider(params.provider);
-  const systemPrompt = buildSystemPrompt();
+  const systemPrompt = buildSystemPrompt(mode);
   const userPrompt = buildUserPrompt(params);
   const attachments = params.attachments || [];
 
   try {
     const rawText = await callProviderOnce(params.provider, model, systemPrompt, userPrompt, attachments, params.abortSignal);
-    return parseAiJsonResponse(rawText);
+    return parseAiJsonResponse(rawText, allowEmpty);
   } catch (primaryErr) {
     // Automatically fall back to another configured fast provider if the selected key/model fails.
     const fallbacks: CloudLlmProviderId[] = ["gemini", "groq", "openrouter", "mistral"];
@@ -529,7 +616,7 @@ export async function generateAppFiles(params: GenerateAppParams): Promise<Gener
       if (fb === params.provider || !isLocalProviderConfigured(fb)) continue;
       try {
         const fbRaw = await callProviderOnce(fb, defaultModelForProvider(fb), systemPrompt, userPrompt, attachments, params.abortSignal);
-        return parseAiJsonResponse(fbRaw);
+        return parseAiJsonResponse(fbRaw, allowEmpty);
       } catch {
         // Try next fallback
       }

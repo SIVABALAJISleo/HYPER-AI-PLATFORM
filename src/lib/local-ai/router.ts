@@ -265,8 +265,9 @@ export async function handleLocalVcaasRequest(
     const inputFiles = Array.isArray(body.inputFiles) ? (body.inputFiles as AgentInputFile[]) : [];
     const aiProvider = typeof body.aiProvider === "string" ? body.aiProvider : undefined;
     const aiModel = typeof body.aiModel === "string" ? body.aiModel : undefined;
+    const mode = body.mode === "plan" || body.mode === "chat" ? body.mode : "build";
 
-    const res = startLocalAgentRun({ projectId, prompt, inputFiles, aiProvider, aiModel });
+    const res = startLocalAgentRun({ projectId, prompt, inputFiles, aiProvider, aiModel, mode });
     if ("errorCode" in res) return errJson(res.errorCode, res.errorMessage, res.status);
 
     return okJson({

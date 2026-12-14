@@ -318,6 +318,8 @@ export type AgentEffort = "low" | "medium" | "high" | "xhigh";
 
 import type { LocalAiProviderId } from "@/lib/ai-provider-types";
 
+export type AgentMode = "build" | "plan" | "chat";
+
 /** Optional per-run options; only the keys the user actually chose are sent. */
 export interface AgentRunOptions {
   model?: AgentModel;
@@ -329,6 +331,8 @@ export interface AgentRunOptions {
   /** Local multi-provider engine selection (Gemini / OpenAI / Anthropic). */
   aiProvider?: LocalAiProviderId;
   aiModel?: string;
+  /** Execution mode: Build edits files, Plan returns an editable/approvable Markdown plan, Chat answers read-only. */
+  mode?: AgentMode;
 }
 
 export interface ConversationMessage {
@@ -357,8 +361,8 @@ export interface ConversationMessage {
    * and an `error` reply, rendered apart from runs.
    */
   refused?: boolean;
-  /** v2 system messages (`deploy_error`, …): rendered by kind, unknown kinds fall back to plain text. */
-  meta?: ({ kind: string } & Partial<VcaasDeployError>) | null;
+  /** v2 system messages (`deploy_error`, `plan`, `chat`, …): rendered by kind, unknown kinds fall back to plain text. */
+  meta?: ({ kind: string; mode?: AgentMode } & Partial<VcaasDeployError>) | null;
   /**
    * What the API persists for a user message's attachments (echoed by
    * `agent/full-conversation`). ⚠️ Its strings are HTML-escaped upstream (`&amp;`
