@@ -11,6 +11,7 @@ export function isBotBlocked(result: BotCheckResult): result is BotBlockedResult
 }
 
 function canRunBotIdVerification(): boolean {
+  if (process.env.ENABLE_STRICT_BOTID !== "true") return false;
   if (process.env.NODE_ENV !== "production") return true;
   if (!process.env.VERCEL && !process.env.VERCEL_ENV) return false;
   const g = globalThis as Record<
@@ -21,8 +22,9 @@ function canRunBotIdVerification(): boolean {
 }
 
 /**
- * Verifies mutating browser-originated requests via Vercel BotID in production
- * while safely degrading when running outside Vercel's request context.
+ * Evaluates Vercel BotID when explicitly strict-enabled (`ENABLE_STRICT_BOTID=true`).
+ * Avoids blocking real browser users behind privacy/ad-blocker extensions on authenticated
+ * workspace actions (where Better Auth sessions, Redis rate limiting, CORS, and quota locks protect endpoints).
  */
 export async function verifyHumanBotId(): Promise<BotCheckResult> {
   if (!canRunBotIdVerification()) {

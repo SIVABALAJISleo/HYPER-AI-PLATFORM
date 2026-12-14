@@ -45,12 +45,23 @@ function readEnv(name: string): string {
   return (process.env[name] || "").trim();
 }
 
+function readKeysForProvider(provider: CloudLlmProviderId): string[] {
+  const primaryName = LOCAL_PROVIDER_MODELS[provider].envVar;
+  const pluralName = `${primaryName}S`;
+  const rawList = [readEnv(primaryName), readEnv(pluralName)]
+    .filter(Boolean)
+    .flatMap((v) => v.split(/[\s,;]+/))
+    .map((k) => k.trim())
+    .filter(Boolean);
+  return Array.from(new Set(rawList));
+}
+
 export function isTotalumKeyConfigured(): boolean {
   return Boolean(readEnv("TOTALUM_VCAAS_API_KEY") || readEnv("VCAAS_API_KEY"));
 }
 
 export function isLocalProviderConfigured(provider: CloudLlmProviderId): boolean {
-  return Boolean(readEnv(LOCAL_PROVIDER_MODELS[provider].envVar));
+  return readKeysForProvider(provider).length > 0;
 }
 
 const CLOUD_PROVIDER_IDS: readonly CloudLlmProviderId[] = [
@@ -375,8 +386,14 @@ export function parseAiJsonResponse(rawText: string, allowEmptyFiles = false): G
   };
 }
 
-async function callGemini(model: string, systemPrompt: string, userPrompt: string, attachments: LocalAttachmentPayload[], signal?: AbortSignal): Promise<string> {
-  const apiKey = readEnv("GEMINI_API_KEY");
+async function callGemini(
+  apiKey: string,
+  model: string,
+  systemPrompt: string,
+  userPrompt: string,
+  attachments: LocalAttachmentPayload[],
+  signal?: AbortSignal
+): Promise<string> {
   if (!apiKey) throw new Error("GEMINI_API_KEY is not configured.");
 
   const parts: Record<string, unknown>[] = [{ text: userPrompt }];
@@ -474,8 +491,14 @@ async function callOpenAICompatible(
   return text;
 }
 
-async function callAnthropic(model: string, systemPrompt: string, userPrompt: string, attachments: LocalAttachmentPayload[], signal?: AbortSignal): Promise<string> {
-  const apiKey = readEnv("ANTHROPIC_API_KEY");
+async function callAnthropic(
+  apiKey: string,
+  model: string,
+  systemPrompt: string,
+  userPrompt: string,
+  attachments: LocalAttachmentPayload[],
+  signal?: AbortSignal
+): Promise<string> {
   if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not configured.");
 
   const userContent: Record<string, unknown>[] = [];
@@ -522,8 +545,9 @@ async function callAnthropic(model: string, systemPrompt: string, userPrompt: st
   return text;
 }
 
-async function callProviderOnce(
+async function callProviderWithKey(
   provider: Exclude<LocalAiProviderId, "demo">,
+  apiKey: string,
   model: string,
   systemPrompt: string,
   userPrompt: string,
@@ -531,41 +555,66 @@ async function callProviderOnce(
   signal?: AbortSignal
 ): Promise<string> {
   if (provider === "gemini") {
-    return callGemini(model, systemPrompt, userPrompt, attachments, signal);
+    return callGemini(apiKey, model, systemPrompt, userPrompt, attachments, signal);
   }
   if (provider === "openai") {
-    const apiKey = readEnv("OPENAI_API_KEY");
-    if (!apiKey) throw new Error("OPENAI_API_KEY is not configured.");
     const baseUrl = (readEnv("OPENAI_BASE_URL") || "https://api.openai.com/v1").replace(/\/+$/, "");
     return callOpenAICompatible("OpenAI", apiKey, baseUrl, model, systemPrompt, userPrompt, attachments, signal);
   }
   if (provider === "groq") {
-    const apiKey = readEnv("GROQ_API_KEY");
-    if (!apiKey) throw new Error("GROQ_API_KEY is not configured.");
     return callOpenAICompatible("Groq", apiKey, "https://api.groq.com/openai/v1", model, systemPrompt, userPrompt, attachments, signal);
   }
   if (provider === "openrouter") {
-    const apiKey = readEnv("OPENROUTER_API_KEY");
-    if (!apiKey) throw new Error("OPENROUTER_API_KEY is not configured.");
     return callOpenAICompatible("OpenRouter", apiKey, "https://openrouter.ai/api/v1", model, systemPrompt, userPrompt, attachments, signal);
   }
   if (provider === "mistral") {
-    const apiKey = readEnv("MISTRAL_API_KEY");
-    if (!apiKey) throw new Error("MISTRAL_API_KEY is not configured.");
     return callOpenAICompatible("Mistral AI", apiKey, "https://api.mistral.ai/v1", model, systemPrompt, userPrompt, attachments, signal);
   }
-  return callAnthropic(model, systemPrompt, userPrompt, attachments, signal);
+  return callAnthropic(apiKey, model, systemPrompt, userPrompt, attachments, signal);
+}
+
+function buildProviderFailoverQueue(
+  requestedProvider: LocalAiProviderId,
+  requestedModel?: string
+): { provider: CloudLlmProviderId; apiKey: string; model: string }[] {
+  const orderedProviders: CloudLlmProviderId[] = [];
+  if (requestedProvider !== "demo") orderedProviders.push(requestedProvider);
+  for (const id of CLOUD_PROVIDER_IDS) {
+    if (!orderedProviders.includes(id)) orderedProviders.push(id);
+  }
+
+  const queue: { provider: CloudLlmProviderId; apiKey: string; model: string }[] = [];
+  for (const provider of orderedProviders) {
+    const keys = readKeysForProvider(provider);
+    if (keys.length === 0) continue;
+
+    const primaryModel =
+      provider === requestedProvider && requestedModel?.trim()
+        ? requestedModel.trim()
+        : defaultModelForProvider(provider);
+
+    const candidateModels = Array.from(
+      new Set([primaryModel, ...LOCAL_PROVIDER_MODELS[provider].models])
+    ).slice(0, 2);
+
+    for (const apiKey of keys) {
+      for (const m of candidateModels) {
+        queue.push({ provider, apiKey, model: m });
+      }
+    }
+  }
+  return queue;
 }
 
 export async function generateAppFiles(params: GenerateAppParams): Promise<GeneratedAppOutput> {
   const mode: AgentMode = params.mode === "plan" || params.mode === "chat" ? params.mode : "build";
   const allowEmpty = mode !== "build";
 
-  if (params.provider === "demo") {
+  const demoFallback = (): GeneratedAppOutput => {
     if (mode === "chat") {
       const paths = Object.keys(params.existingFiles).sort();
       return {
-        summary: `**Project Files Overview (Read-Only Chat):**\n\nThis project currently has **${paths.length} file${paths.length === 1 ? "" : "s"}**: ${paths.map((p) => `\`${p}\``).join(", ") || "none yet"}.\n\nConfigure a Gemini, OpenAI, Anthropic, Groq, Mistral, or OpenRouter API key for deep code Q&A on your question: _"${params.prompt.slice(0, 140)}"_.`,
+        summary: `**Project Files Overview (Read-Only Chat):**\n\nThis project currently has **${paths.length} file${paths.length === 1 ? "" : "s"}**: ${paths.map((p) => `\`${p}\``).join(", ") || "none yet"}.`,
         files: [],
         deletePaths: [],
       };
@@ -599,28 +648,44 @@ export async function generateAppFiles(params: GenerateAppParams): Promise<Gener
       };
     }
     return generateDemoAppFiles(params.prompt, params.existingFiles);
+  };
+
+  if (params.provider === "demo") {
+    return demoFallback();
   }
 
-  const model = params.model || defaultModelForProvider(params.provider);
   const systemPrompt = buildSystemPrompt(mode);
   const userPrompt = buildUserPrompt(params);
   const attachments = params.attachments || [];
+  const attempts = buildProviderFailoverQueue(params.provider, params.model);
 
-  try {
-    const rawText = await callProviderOnce(params.provider, model, systemPrompt, userPrompt, attachments, params.abortSignal);
-    return parseAiJsonResponse(rawText, allowEmpty);
-  } catch (primaryErr) {
-    // Automatically fall back to another configured fast provider if the selected key/model fails.
-    const fallbacks: CloudLlmProviderId[] = ["gemini", "groq", "openrouter", "mistral"];
-    for (const fb of fallbacks) {
-      if (fb === params.provider || !isLocalProviderConfigured(fb)) continue;
-      try {
-        const fbRaw = await callProviderOnce(fb, defaultModelForProvider(fb), systemPrompt, userPrompt, attachments, params.abortSignal);
-        return parseAiJsonResponse(fbRaw, allowEmpty);
-      } catch {
-        // Try next fallback
-      }
+  for (const attempt of attempts) {
+    if (params.abortSignal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
     }
-    throw primaryErr;
+    try {
+      const rawText = await callProviderWithKey(
+        attempt.provider,
+        attempt.apiKey,
+        attempt.model,
+        systemPrompt,
+        userPrompt,
+        attachments,
+        params.abortSignal
+      );
+      return parseAiJsonResponse(rawText, allowEmpty);
+    } catch (err) {
+      if (params.abortSignal?.aborted || (err instanceof Error && err.name === "AbortError")) {
+        throw err;
+      }
+      console.warn(
+        `[local-ai] Auto-rotating past ${attempt.provider}/${attempt.model}:`,
+        err instanceof Error ? err.message : String(err)
+      );
+    }
   }
+
+  // Every configured external key failed/expired or hit rate limits -> keep building with offline resilient engine
+  console.warn("[local-ai] All cloud AI keys failed or expired; using built-in resilient builder fallback.");
+  return demoFallback();
 }

@@ -101,13 +101,19 @@ export function AccountBar() {
   useEffect(() => {
     void loadAccount();
     const onRefresh = () => void loadAccount();
+    const onOpenSwitcher = () => {
+      if (account) setTeamModalOpen(true);
+      else router.push("/login");
+    };
     window.addEventListener("focus", onRefresh);
     window.addEventListener("creable:refresh-account", onRefresh);
+    window.addEventListener("hyper:open-workspace-switcher", onOpenSwitcher);
     return () => {
       window.removeEventListener("focus", onRefresh);
       window.removeEventListener("creable:refresh-account", onRefresh);
+      window.removeEventListener("hyper:open-workspace-switcher", onOpenSwitcher);
     };
-  }, [loadAccount]);
+  }, [loadAccount, account, router]);
 
   // Auto-accept team invite token from URL (?invite=...) if signed in
   useEffect(() => {
@@ -437,6 +443,38 @@ export function AccountBar() {
               )}
             </form>
           )}
+
+          {/* Workspace Quick Switch + Account Switch */}
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-muted-foreground">Switch Workspace</p>
+            <div className="flex flex-wrap gap-1.5">
+              {workspaces.map((ws) => (
+                <button
+                  key={ws.id}
+                  type="button"
+                  onClick={() => {
+                    setTeamModalOpen(false);
+                    void handleSwitchWorkspace(ws.id);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition ${
+                    ws.id === activeWs?.id
+                      ? "border-primary bg-primary/10 font-semibold text-primary"
+                      : "border-hairline hover:bg-muted"
+                  }`}
+                >
+                  {ws.name}
+                  {ws.id === activeWs?.id && <Check className="size-3" />}
+                </button>
+              ))}
+              <Link
+                href="/login"
+                onClick={() => setTeamModalOpen(false)}
+                className="inline-flex items-center rounded-full border border-hairline px-3 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                Switch account →
+              </Link>
+            </div>
+          </div>
 
           {/* Member List */}
           <div className="space-y-2">

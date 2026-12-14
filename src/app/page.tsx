@@ -15,7 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FigmaModal } from "@/components/workspace/FigmaModal";
 import { FigmaPromptButton } from "@/components/prompt/FigmaPromptButton";
-import { ProviderSelector, useAppConfig } from "@/components/prompt/ProviderSelector";
+import { useAppConfig } from "@/components/prompt/ProviderSelector";
 import { rememberRunOptions } from "@/components/workspace/RunOptionsMenu";
 import type { LocalAiProviderId } from "@/lib/ai-provider-types";
 import { AttachmentPreviews } from "@/components/workspace/AttachmentPreview";
@@ -662,9 +662,8 @@ export default function DashboardPage() {
   }, []);
 
   const activeEngineLabel = useMemo(() => {
-    if (!appConfig) return "Loading engines…";
-    const active = appConfig.providers.find((p) => p.id === appConfig.activeProvider);
-    return active ? `${active.label} · Ready` : "Fast Local AI";
+    if (!appConfig) return "HYPER AI · Auto";
+    return appConfig.configured ? "HYPER AI · Auto" : "HYPER AI · Setup";
   }, [appConfig]);
 
   const handleSelectTab = useCallback((tab: StudioTab) => {
@@ -729,7 +728,7 @@ export default function DashboardPage() {
           </div>
         </header>
 
-        <section className="flex flex-col items-center px-5 text-center sm:px-8 pt-10 pb-12 sm:pt-14 sm:pb-14">
+        <section className="flex flex-col items-center px-5 text-center sm:px-8 pt-14 pb-16 sm:pt-20 sm:pb-20">
           {!loading && (
             <div className="w-full max-w-[820px]">
               <button
@@ -865,15 +864,6 @@ export default function DashboardPage() {
                       }}
                       disconnectConfirm={t("workspace.figma.disconnectPendingConfirm")}
                     />
-                    <ProviderSelector
-                      config={appConfig}
-                      provider={selectedProvider}
-                      model={selectedModel}
-                      onChange={(p, m) => {
-                        setSelectedProvider(p);
-                        setSelectedModel(m);
-                      }}
-                    />
                   </div>
                   <div className="flex items-center gap-2">
                     <DropdownMenu>
@@ -975,20 +965,10 @@ export default function DashboardPage() {
               <Skeleton className="mt-8 h-32 w-full rounded-[28px] bg-white/50" />
             </div>
           )}
-          <div className="mt-10 flex flex-col items-center justify-center text-center py-4">
-            <p className="text-sm font-medium text-ink">Looking for another project?</p>
-            <p className="mt-0.5 text-xs text-ink-3">Switch to another account or workspace.</p>
-            <Link
-              href="/login"
-              className="bb-hairline mt-3 inline-flex h-8 items-center rounded-xl bg-surface-base px-3.5 text-xs font-medium text-ink transition-colors hover:bg-muted"
-            >
-              Switch workspace
-            </Link>
-          </div>
         </section>
 
       {/* ═══ THE PROJECTS SHEET, floating over the continuous gradient wash ═══ */}
-      <section ref={projectsSectionRef} className="relative z-10 mx-3 mb-8 min-h-[45vh] rounded-[28px] bg-surface-2 px-4 pt-5 pb-12 shadow-card sm:mx-6 sm:px-8">
+      <section ref={projectsSectionRef} className="relative z-10 mx-3 mb-10 min-h-[70vh] rounded-[28px] bg-surface-2 px-4 pt-6 pb-16 shadow-card sm:mx-6 sm:px-8">
           <div className="mb-6 flex flex-col gap-3 lg:flex-row lg:items-center">
             {/* Segmented tabs */}
             <div className="inline-flex flex-wrap items-center gap-1 self-start rounded-2xl bg-muted/60 p-1">
@@ -1294,6 +1274,19 @@ export default function DashboardPage() {
             </div>
           )}
         </section>
+
+        {/* Bottom Workspace Switch Section on continuous wash — matches lovable.dev footer */}
+        <footer className="relative z-10 flex flex-col items-center justify-center px-5 pt-10 pb-24 text-center">
+          <p className="text-sm font-semibold text-ink">Looking for another project?</p>
+          <p className="mt-1 text-xs text-ink/75">Switch to another account or workspace.</p>
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new Event("hyper:open-workspace-switcher"))}
+            className="mt-4 inline-flex h-9 items-center rounded-full bg-white px-5 text-xs font-semibold text-ink shadow-sm transition-transform hover:scale-[1.02] hover:bg-white/95"
+          >
+            Switch workspace
+          </button>
+        </footer>
       </div>
 
       {/* Name modal for the Build flow */}

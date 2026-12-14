@@ -149,10 +149,10 @@ export function startLocalAgentRun(input: StartLocalRunInput): StartLocalRunResu
   meta.conversation.push(userMsg);
   const startLabel =
     mode === "chat"
-      ? `Answering in read-only Chat mode (${labelForProvider(resolved.provider)})…`
+      ? "Answering in read-only Chat mode…"
       : mode === "plan"
-      ? `Drafting architectural plan (${labelForProvider(resolved.provider)})…`
-      : `Building with ${labelForProvider(resolved.provider)} (${resolved.model})…`;
+      ? "Drafting architectural plan…"
+      : "Building with HYPER AI…";
   meta.realtimeConversation = [
     {
       id: `msg_${crypto.randomBytes(6).toString("hex")}`,
@@ -302,12 +302,10 @@ async function executeRun(params: {
     const providerLabel = labelForProvider(provider);
     const footerNote =
       mode === "chat"
-        ? `\n\n_Read-only answer with ${providerLabel} (\`${model}\`) — 0 files edited._`
+        ? "\n\n_Read-only answer — 0 files edited._"
         : mode === "plan"
         ? ""
-        : provider === "demo"
-        ? "\n\n_Built with Offline Demo Builder (no external AI key). Add a Gemini, OpenAI, Anthropic, or Totalum key anytime for full LLM generation._"
-        : `\n\n_Built with ${providerLabel} (\`${model}\`) — ${changes.length} file${changes.length === 1 ? "" : "s"} updated._`;
+        : `\n\n_Built with HYPER AI — ${changes.length} file${changes.length === 1 ? "" : "s"} updated._`;
     const finishedMsg: LocalConversationMessage = {
       id: `msg_${crypto.randomBytes(6).toString("hex")}`,
       author: "agent",

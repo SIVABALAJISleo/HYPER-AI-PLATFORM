@@ -16,7 +16,6 @@ import { RunOptionsMenu, RunOptionsChips, useRunOptions } from "@/components/wor
 import { AttachmentPreviews } from "@/components/workspace/AttachmentPreview";
 import { filesFromClipboard } from "@/lib/attachments";
 import { FigmaPromptButton } from "@/components/prompt/FigmaPromptButton";
-import { ProviderSelector, useAppConfig } from "@/components/prompt/ProviderSelector";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ConfirmDialog } from "@/components/primitives";
@@ -624,7 +623,6 @@ export function ChatPanel({
   const { elapsedMs } = useRunClock({ projectId, isRunning: isBuilding, startedAtFromStream: runStartedAt });
   /** Per-project, per-tab memory of the picker — the platform's hook, copied. */
   const [runOptions, setRunOptions] = useRunOptions(projectId);
-  const appConfig = useAppConfig();
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -989,13 +987,6 @@ export function ChatPanel({
               )}
               {/* ⭐ MODEL · EFFORT · FAST MODE for the NEXT prompt — the platform's menu. */}
               <RunOptionsMenu value={runOptions} onChange={setRunOptions} disabled={isBuilding} v2={v2} onClearContext={onClearContext} clearContextDisabled={isBuilding} />
-              <ProviderSelector
-                config={appConfig}
-                provider={runOptions.aiProvider}
-                model={runOptions.aiModel}
-                disabled={isBuilding}
-                onChange={(aiProvider, aiModel) => setRunOptions({ ...runOptions, aiProvider, aiModel })}
-              />
               {visualEditAvailable && onToggleVisualEdit && (
                 <Tooltip>
                   <TooltipTrigger asChild>

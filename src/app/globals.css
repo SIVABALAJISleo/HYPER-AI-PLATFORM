@@ -256,15 +256,15 @@ button {
 .bb-hero-wash::before {
   content: "";
   position: absolute;
-  inset: -6% -6% auto -6%;
-  height: max(115vh, 860px);
+  inset: -6% -6% -6% -6%;
+  min-height: 100%;
   z-index: -1;
   background:
-    radial-gradient(70% 38% at 50% 6%, rgb(255 255 255 / 0.92) 0%, rgb(255 255 255 / 0) 62%),
-    radial-gradient(90% 60% at 50% -14%, #4d7cff 0%, rgb(77 124 255 / 0) 70%),
-    radial-gradient(75% 48% at 50% 40%, #ff66f4 0%, rgb(255 102 244 / 0) 72%),
-    radial-gradient(85% 50% at 50% 72%, #ff1f5c 0%, rgb(255 31 92 / 0) 75%),
-    linear-gradient(180deg, #5a86ff 0%, #ff5cf0 38%, #ff2a5e 66%, #ff8f1b 84%, var(--surface-1) 100%);
+    radial-gradient(70% 34% at 50% 4%, rgb(255 255 255 / 0.92) 0%, rgb(255 255 255 / 0) 62%),
+    radial-gradient(90% 45% at 50% -10%, #4d7cff 0%, rgb(77 124 255 / 0) 70%),
+    radial-gradient(75% 42% at 50% 34%, #ff66f4 0%, rgb(255 102 244 / 0) 72%),
+    radial-gradient(85% 45% at 50% 78%, #ff2a5e 0%, rgb(255 42 94 / 0) 75%),
+    linear-gradient(180deg, #5a86ff 0%, #ff5cf0 32%, #ff2a5e 68%, #ff6b4a 88%, #ff2a5e 100%);
   filter: blur(28px);
   opacity: 0.95;
 }

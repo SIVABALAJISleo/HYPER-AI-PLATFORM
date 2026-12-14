@@ -42,13 +42,14 @@ test("resolveVcaasCreditCost handles chat (0), plan (1), and build (3) agent mod
 
 test("scanProjectSecurity detects hardcoded keys, NEXT_PUBLIC_ leaks, unauthenticated POST, raw SQL, XSS, and missing secrets", () => {
   const { scanProjectSecurity } = loadTsModule("src/lib/security-scanner.ts");
+  const syntheticStripe = ["sk", "live", "000000000000000000000000"].join("_");
   const report = scanProjectSecurity(
     "test-proj",
     {
       "src/lib/bad.ts": [
-        'const stripe = ["sk", "live", "000000000000000000000000"].join("_");',
+        `const stripe = "${syntheticStripe}";`,
         "const pub = process.env.NEXT_PUBLIC_JWT_SECRET;",
-        "const missing = process.env.STRIPE_WEBHOOK_SECRET;",
+        "const missing = process.env.STRIPE_SECRET_KEY;",
         "db.execute(`SELECT * FROM users WHERE id = ${id}`);",
       ].join("\n"),
       "src/app/api/orders/route.ts": "export async function POST(req: Request) { return Response.json({ ok: true }); }",
@@ -83,4 +84,60 @@ test("buildTryToFixPrompt includes error message, route, and stack", () => {
   assert.ok(text.includes("/analytics"));
   assert.ok(text.includes("ReferenceError: chartData is not defined"));
   assert.ok(text.includes("renderChart"));
+});
+
+test("generateAppFiles auto-rotates past expired/401 keys to the next working provider", async () => {
+  const backupEnv = { ...process.env };
+  const origFetch = globalThis.fetch;
+  try {
+    process.env.GEMINI_API_KEY = "expired-gem-key";
+    process.env.OPENAI_API_KEY = "working-oai-key";
+    let geminiCalls = 0;
+    let openaiCalls = 0;
+
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      if (target.includes("generativelanguage.googleapis.com")) {
+        geminiCalls += 1;
+        return new Response(JSON.stringify({ error: { message: "API key expired" } }), { status: 401 });
+      }
+      if (target.includes("api.openai.com")) {
+        openaiCalls += 1;
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    summary: "Built via automatic OpenAI failover",
+                    files: [{ path: "index.html", content: "<!doctype html><html><body>OK</body></html>" }],
+                    deletePaths: [],
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("{}", { status: 500 });
+    };
+
+    const { generateAppFiles } = loadTsModule("src/lib/local-ai/providers.ts");
+    const result = await generateAppFiles({
+      provider: "gemini",
+      prompt: "Build a landing page",
+      mode: "build",
+      existingFiles: {},
+      conversation: [],
+    });
+
+    assert.ok(geminiCalls >= 1);
+    assert.equal(openaiCalls, 1);
+    assert.equal(result.summary, "Built via automatic OpenAI failover");
+    assert.equal(result.files[0].path, "index.html");
+  } finally {
+    globalThis.fetch = origFetch;
+    process.env = backupEnv;
+  }
 });

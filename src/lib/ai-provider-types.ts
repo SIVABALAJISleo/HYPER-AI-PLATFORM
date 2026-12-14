@@ -32,7 +32,7 @@ export const LOCAL_PROVIDER_MODELS: Record<
     label: "Google Gemini",
     envVar: "GEMINI_API_KEY",
     defaultModel: "gemini-3.5-flash-lite",
-    models: ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-pro"],
+    models: ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.0-flash"],
   },
   groq: {
     label: "Groq",
