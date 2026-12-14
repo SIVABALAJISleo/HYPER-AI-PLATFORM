@@ -3,7 +3,14 @@ node_modules/
 out/
 .vercel/
 .env
-.env*.local
+.env.*
+!.env.example
 .creable-projects/
+.hyper-projects/
+*.pem
+*.key
+*.p8
+*.pfx
+*.p12
 *.tsbuildinfo
 next-env.d.ts
