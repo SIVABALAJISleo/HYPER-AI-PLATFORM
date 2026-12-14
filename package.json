@@ -1,14 +1,15 @@
 {
-  "name": "lovable-alternative",
-  "description": "Creable: open source, self-hosted Lovable alternative. Prompt → full-stack Next.js app with hosting, database, auth, visual editor, GitHub sync and custom domains. MIT.",
+  "name": "hyper-ai-platform",
+  "description": "HYPER AI PLATFORM — Full-stack AI app builder with live preview, visual editor, security scanner, and GitHub sync.",
   "scripts": {
     "dev": "next dev",
     "check-types-errors": "tsc --noEmit --skipLibCheck",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
     "start": "next start",
     "build": "next build",
     "test:serve": "TESTING_MODE=true PORT=3000 next start",
-    "test": "node --test scripts/",
+    "test": "node --test scripts/local-ai.test.mjs scripts/security-credits.test.mjs scripts/totalum-limit.test.mjs scripts/phases-parity.test.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
@@ -86,13 +87,13 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/totalumlabs/lovable-alternative.git"
+    "url": "https://github.com/SIVABALAJISleo/HYPER-AI-PLATFORM.git"
   },
-  "homepage": "https://github.com/totalumlabs/lovable-alternative#readme",
-  "license": "MIT",
-  "author": "Totalum Labs",
+  "homepage": "https://github.com/SIVABALAJISleo/HYPER-AI-PLATFORM#readme",
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "HYPER TECHNOLOGIES",
   "bugs": {
-    "url": "https://github.com/totalumlabs/lovable-alternative/issues"
+    "url": "https://github.com/SIVABALAJISleo/HYPER-AI-PLATFORM/issues"
   },
   "keywords": [
     "lovable-alternative",

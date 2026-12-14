@@ -4,6 +4,8 @@ import { authFailed, enforceProjectScope, isRoutableProjectSlug, resolveVcaasCon
 import { getDb, isDatabaseConfigured } from "@/db";
 import { user, userProjects } from "@/db/schema";
 import { recordAuditLog } from "@/lib/audit";
+import { getAuth } from "@/lib/auth";
+import { getProjectAccess } from "@/lib/workspaces";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +43,23 @@ export async function GET(req: NextRequest) {
       .where(eq(userProjects.vcaasProjectId, projectId))
       .limit(1);
 
-    return NextResponse.json({ ok: true, data: row ?? null });
+    if (!row) {
+      return NextResponse.json({ ok: true, data: null });
+    }
+
+    if (!row.isPublic) {
+      const session = await getAuth().api.getSession({ headers: req.headers }).catch(() => null);
+      const userId = session?.user?.id;
+      if (!userId) {
+        return NextResponse.json({ ok: true, data: null });
+      }
+      const access = await getProjectAccess(userId, projectId);
+      if (!access.allowed) {
+        return NextResponse.json({ ok: true, data: null });
+      }
+    }
+
+    return NextResponse.json({ ok: true, data: row });
   }
 
   try {

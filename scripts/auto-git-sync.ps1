@@ -18,12 +18,18 @@ $BlockedPathPatterns = @(
 )
 $SecretPatterns = @(
     'tlm_sk_[A-Za-z0-9_\-]+',
+    '(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,}',
+    'whsec_[A-Za-z0-9]{16,}',
+    '(?:ghp|gho|ghu|ghs)_[A-Za-z0-9]{20,}',
+    'github_pat_[A-Za-z0-9_]{20,}',
+    'AIza[0-9A-Za-z\-_]{24,}',
+    'AKIA[0-9A-Z]{16}',
     'sk-proj-[A-Za-z0-9_\-]+',
     'sk-ant-[A-Za-z0-9_\-]+',
     'sk-or-v1-[A-Za-z0-9_\-]+',
     'gsk_[A-Za-z0-9_\-]+',
     'mstrl_[A-Za-z0-9_\-]+',
-    '-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----'
+    '-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----'
 )
 
 function Write-SyncLog([string]$Level, [string]$Message) {

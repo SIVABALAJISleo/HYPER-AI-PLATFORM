@@ -194,3 +194,68 @@ test("security-headers blocks scanner probes, caps bodies, and preserves preview
   secHeaders.applySecurityHeaders(previewHdrs, "/api/preview/demo/", true);
   assert.equal(previewHdrs.get("Content-Security-Policy"), "frame-ancestors 'self'");
 });
+
+test("Stripe billing webhook fails closed without secret, validates HMAC/timestamp safely, and deduplicates events", async () => {
+  const crypto = await import("node:crypto");
+  const adjustCalls = [];
+  const customCreditsUrl =
+    "data:text/javascript," +
+    encodeURIComponent(
+      `export const adjustUserCredits = async (params) => { globalThis.__stripeAdjCalls.push(params); return { ok: true, balanceAfter: 205 }; };`
+    );
+  globalThis.__stripeAdjCalls = adjustCalls;
+
+  const webhook = await import(
+    transpileDataUrl("src/app/api/billing/webhook/route.ts", {
+      "next/server": noopUrl,
+      "@/lib/credits": customCreditsUrl,
+    })
+  );
+
+  const prevSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  try {
+    delete process.env.STRIPE_WEBHOOK_SECRET;
+    const noSecretRes = await webhook.POST({
+      text: async () => JSON.stringify({ type: "checkout.session.completed" }),
+      headers: new Headers(),
+    });
+    assert.equal(noSecretRes.status, 503);
+
+    process.env.STRIPE_WEBHOOK_SECRET = ["whsec", "unit", "test", "secret"].join("_");
+
+    const shortSigRes = await webhook.POST({
+      text: async () => "{}",
+      headers: new Headers({ "stripe-signature": `t=${Math.floor(Date.now() / 1000)},v1=abcd` }),
+    });
+    assert.equal(shortSigRes.status, 400);
+
+    const payload = JSON.stringify({
+      id: "evt_unit_123",
+      type: "checkout.session.completed",
+      data: { object: { id: "cs_123", metadata: { userId: "usr_1", credits: "200", planId: "pro" } } },
+    });
+    const staleTs = Math.floor(Date.now() / 1000) - 900;
+    const staleSig = crypto.createHmac("sha256", process.env.STRIPE_WEBHOOK_SECRET).update(`${staleTs}.${payload}`).digest("hex");
+    const staleRes = await webhook.POST({
+      text: async () => payload,
+      headers: new Headers({ "stripe-signature": `t=${staleTs},v1=${staleSig}` }),
+    });
+    assert.equal(staleRes.status, 400);
+
+    const freshTs = Math.floor(Date.now() / 1000);
+    const freshSig = crypto.createHmac("sha256", process.env.STRIPE_WEBHOOK_SECRET).update(`${freshTs}.${payload}`).digest("hex");
+    const okRes = await webhook.POST({
+      text: async () => payload,
+      headers: new Headers({ "stripe-signature": `t=${freshTs},v1=${freshSig}` }),
+    });
+    assert.equal(okRes.status, 200);
+    assert.equal(adjustCalls.length, 1);
+    assert.equal(adjustCalls[0].kind, "stripe_purchase");
+    assert.equal(adjustCalls[0].referenceId, "stripe:evt_unit_123");
+    assert.equal(adjustCalls[0].delta, 200);
+  } finally {
+    delete globalThis.__stripeAdjCalls;
+    if (prevSecret !== undefined) process.env.STRIPE_WEBHOOK_SECRET = prevSecret;
+    else delete process.env.STRIPE_WEBHOOK_SECRET;
+  }
+});

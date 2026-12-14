@@ -376,7 +376,9 @@ export async function adjustUserCredits(params: {
   delta: number;
   reason: string;
   ipAddress?: string | null;
-}): Promise<{ ok: true; balanceAfter: number } | { ok: false; error: string }> {
+  kind?: string;
+  referenceId?: string;
+}): Promise<{ ok: true; balanceAfter: number; alreadyApplied?: boolean } | { ok: false; error: string }> {
   const delta = Math.round(params.delta * 100) / 100;
   if (!Number.isFinite(delta) || delta === 0) {
     return { ok: false, error: "Credit delta must be a non-zero number." };
@@ -405,6 +407,18 @@ export async function adjustUserCredits(params: {
     const current = parseCreditNumeric(
       (locked.rows[0] as { credits_balance?: string } | undefined)?.credits_balance
     );
+
+    if (params.referenceId) {
+      const existingRef = await tx
+        .select({ id: creditLedger.id })
+        .from(creditLedger)
+        .where(eq(creditLedger.referenceId, params.referenceId))
+        .limit(1);
+      if (existingRef.length > 0) {
+        return { ok: true, balanceAfter: current, alreadyApplied: true };
+      }
+    }
+
     const next = Math.round((current + delta) * 100) / 100;
     if (next < 0) {
       return { ok: false, error: `Adjustment would result in a negative balance (${next}).` };
@@ -422,9 +436,9 @@ export async function adjustUserCredits(params: {
       userId: params.targetUserId,
       delta: deltaStr,
       balanceAfter: nextStr,
-      kind: "admin_adjustment",
+      kind: params.kind || "admin_adjustment",
       reason: params.reason.trim() || "Admin credit adjustment",
-      referenceId: `admin:${params.adminUserId}:${Date.now()}`,
+      referenceId: params.referenceId || `admin:${params.adminUserId}:${Date.now()}`,
       metadata: { adminUserId: params.adminUserId },
     });
 
@@ -432,11 +446,17 @@ export async function adjustUserCredits(params: {
       {
         actorUserId: params.adminUserId,
         targetUserId: params.targetUserId,
-        action: "admin.adjust_credits",
+        action: params.kind === "stripe_purchase" ? "billing.stripe_credits" : "admin.adjust_credits",
         resourceType: "user_quotas",
         resourceId: params.targetUserId,
         ipAddress: params.ipAddress ?? null,
-        details: { delta, previousBalance: current, balanceAfter: next, reason: params.reason },
+        details: {
+          delta,
+          previousBalance: current,
+          balanceAfter: next,
+          reason: params.reason,
+          referenceId: params.referenceId ?? null,
+        },
       },
       tx
     );
