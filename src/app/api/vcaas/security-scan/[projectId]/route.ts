@@ -1,17 +1,12 @@
+import { and, eq, isNull, or } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
-import { strFromU8, unzipSync } from "fflate";
 import { authFailed, enforceProjectScope, isRoutableProjectSlug, resolveVcaasContext } from "@/app/api/vcaas/_shared";
-import { hydrateLocalProjectFromDb } from "@/lib/local-ai/pg-sync";
-import { shouldUseLocalEngine } from "@/lib/local-ai/providers";
-import { readAllProjectFiles, readProjectMeta } from "@/lib/local-ai/store";
-import { publicUrlRejectionReason } from "@/lib/safe-url";
+import { getDb } from "@/db";
+import { securityMemories, userProjects } from "@/db/schema";
+import { loadProjectSourceBundle } from "@/lib/project-files-loader";
 import { scanProjectSecurity } from "@/lib/security-scanner";
-import { vcaasRequest } from "@/lib/vcaas-server";
-import type { VcaasProject } from "@/lib/vcaas-types";
 
 export const dynamic = "force-dynamic";
-
-const TEXT_FILE_EXT = /\.(?:ts|tsx|js|jsx|mjs|cjs|html|htm|css|json|md|sql|env|txt)$/i;
 
 export async function GET(
   req: NextRequest,
@@ -30,53 +25,54 @@ export async function GET(
   if (outOfScope) return outOfScope;
 
   try {
-    let files: Record<string, string> = {};
-    let secretNames: string[] = [];
-
-    if (shouldUseLocalEngine()) {
-      await hydrateLocalProjectFromDb(projectId, "dev");
-      const meta = readProjectMeta(projectId);
-      if (!meta) {
-        return NextResponse.json({ ok: false, error: "Project not found" }, { status: 404 });
-      }
-      files = readAllProjectFiles(projectId);
-      secretNames = (meta.secrets || []).map((s) => s.secretName);
-    } else {
-      const [projRes, srcRes] = await Promise.all([
-        vcaasRequest(`/projects/${encodeURIComponent(projectId)}`, {}, { accountUserId: auth.ctx.accountUserId }),
-        vcaasRequest(`/projects/${encodeURIComponent(projectId)}/source-code`, {}, { accountUserId: auth.ctx.accountUserId }),
-      ]);
-
-      const projJson = (await projRes.json().catch(() => null)) as { data?: VcaasProject } | null;
-      if (projJson?.data?.secrets) {
-        secretNames = projJson.data.secrets.map((s) => s.secretName);
-      }
-
-      const srcJson = (await srcRes.json().catch(() => null)) as {
-        data?: { downloadUrl?: string | null };
-      } | null;
-
-      if (srcJson?.data?.downloadUrl) {
-        const rejection = await publicUrlRejectionReason(srcJson.data.downloadUrl);
-        if (!rejection) {
-          const zipRes = await fetch(srcJson.data.downloadUrl, {
-            cache: "no-store",
-            redirect: "error",
-            signal: AbortSignal.timeout(25_000),
-          });
-          if (zipRes.ok) {
-            const bytes = new Uint8Array(await zipRes.arrayBuffer());
-            const entries = unzipSync(bytes);
-            for (const [entryPath, data] of Object.entries(entries)) {
-              if (!TEXT_FILE_EXT.test(entryPath) || data.byteLength > 250_000) continue;
-              files[entryPath] = strFromU8(data);
-            }
-          }
-        }
-      }
+    const includePii = req.nextUrl.searchParams.get("pii") === "1";
+    const deepPentest = req.nextUrl.searchParams.get("pentest") === "1";
+    const bundle = await loadProjectSourceBundle(projectId, auth.ctx.accountUserId);
+    if (!bundle.found) {
+      return NextResponse.json({ ok: false, error: "Project not found" }, { status: 404 });
     }
 
-    const report = scanProjectSecurity(projectId, files, secretNames);
+    const db = getDb();
+    const [projRow] = await db
+      .select({ workspaceId: userProjects.workspaceId })
+      .from(userProjects)
+      .where(eq(userProjects.vcaasProjectId, projectId))
+      .limit(1);
+
+    const memories = projRow?.workspaceId
+      ? await db
+          .select({
+            id: securityMemories.id,
+            rule: securityMemories.rule,
+            filePattern: securityMemories.filePattern,
+            status: securityMemories.status,
+            note: securityMemories.note,
+          })
+          .from(securityMemories)
+          .where(
+            and(
+              eq(securityMemories.workspaceId, projRow.workspaceId),
+              or(isNull(securityMemories.vcaasProjectId), eq(securityMemories.vcaasProjectId, projectId))
+            )
+          )
+      : [];
+
+    const report = scanProjectSecurity(projectId, bundle.files, bundle.secretNames, {
+      includePii,
+      deepPentest,
+      memories,
+    });
+
+    await db
+      .update(userProjects)
+      .set({
+        lastSecurityScore: report.score,
+        lastSecurityScanAt: new Date(),
+        securityReviewPriority: report.reviewPriority,
+      })
+      .where(eq(userProjects.vcaasProjectId, projectId))
+      .catch(() => {});
+
     return NextResponse.json({ ok: true, data: report });
   } catch (error) {
     return NextResponse.json(

@@ -26,6 +26,7 @@ import { VersionsModal } from "@/components/workspace/VersionsModal";
 import { SecretsModal } from "@/components/workspace/SecretsModal";
 import { DomainModal } from "@/components/workspace/DomainModal";
 import { GithubModal } from "@/components/workspace/GithubModal";
+import type { ActiveEditorPresence, CursorLocation, RemoteDraftEntry } from "@/lib/collab-types";
 import { DeployControl } from "@/components/workspace/DeployControl";
 import { CloneProjectDialog } from "@/components/workspace/ProjectTransferDialogs";
 import { DiffViewer, type DiffSource } from "@/components/workspace/DiffViewer";
@@ -248,9 +249,16 @@ export default function WorkspacePage() {
   const [githubConnected, setGithubConnected] = useState(false);
   const [runtimeError, setRuntimeError] = useState<PreviewRuntimeError | null>(null);
   const [autoFixAttempts, setAutoFixAttempts] = useState(0);
-  const [activeEditors, setActiveEditors] = useState<
-    { userId: string; userName: string; userRole: string; activeTab: string; isPrompting: boolean; isSelf: boolean }[]
-  >([]);
+  const [activeEditors, setActiveEditors] = useState<ActiveEditorPresence[]>([]);
+  const [remoteDrafts, setRemoteDrafts] = useState<RemoteDraftEntry[]>([]);
+  const [collabCursor, setCollabCursor] = useState<CursorLocation>({
+    activeFile: null,
+    cursorLine: null,
+    cursorColumn: null,
+    selectionEndLine: null,
+    selectionEndColumn: null,
+  });
+  const pendingDraftRef = useRef<{ path: string; content: string } | null>(null);
   const [workspaceRole, setWorkspaceRole] = useState<string>("owner");
   const [busyEditor, setBusyEditor] = useState<{ userName: string } | null>(null);
 
@@ -627,30 +635,43 @@ export default function WorkspacePage() {
     init(); return () => { cancelled = true; stopAgentPolling(); };
   }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Team presence & soft-lock heartbeat (Phase 5)
+  // Team presence, live multiplayer cursors, & collaborative draft sync
   useEffect(() => {
     let active = true;
     const isPromptingNow = project?.agentProcessStatus === "init" || sending;
 
     const beat = async () => {
       try {
+        const draftPayload = pendingDraftRef.current;
+        pendingDraftRef.current = null;
         const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/presence`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ activeTab, isPrompting: isPromptingNow }),
+          body: JSON.stringify({
+            activeTab,
+            isPrompting: isPromptingNow,
+            activeFile: collabCursor.activeFile,
+            cursorLine: collabCursor.cursorLine,
+            cursorColumn: collabCursor.cursorColumn,
+            selectionEndLine: collabCursor.selectionEndLine,
+            selectionEndColumn: collabCursor.selectionEndColumn,
+            liveDraft: draftPayload,
+          }),
         });
         if (!res.ok || !active) return;
         const json = (await res.json().catch(() => null)) as {
           ok?: boolean;
           data?: {
             currentRole?: string;
-            activeEditors?: typeof activeEditors;
+            activeEditors?: ActiveEditorPresence[];
             busyEditor?: { userName: string } | null;
+            remoteDrafts?: RemoteDraftEntry[];
           };
         } | null;
         if (active && json?.ok && json.data) {
           if (json.data.currentRole) setWorkspaceRole(json.data.currentRole);
           if (Array.isArray(json.data.activeEditors)) setActiveEditors(json.data.activeEditors);
+          if (Array.isArray(json.data.remoteDrafts)) setRemoteDrafts(json.data.remoteDrafts);
           setBusyEditor(json.data.busyEditor ?? null);
         }
       } catch {
@@ -659,12 +680,17 @@ export default function WorkspacePage() {
     };
 
     void beat();
-    const interval = setInterval(() => void beat(), 12_000);
+    const pollMs = activeTab === "code" ? 2_500 : 10_000;
+    const interval = setInterval(() => void beat(), pollMs);
     return () => {
       active = false;
       clearInterval(interval);
     };
-  }, [projectId, activeTab, project?.agentProcessStatus, sending]);
+  }, [projectId, activeTab, project?.agentProcessStatus, sending, collabCursor]);
+
+  const handleDraftBroadcast = useCallback((path: string, content: string) => {
+    pendingDraftRef.current = { path, content };
+  }, []);
 
   /**
    * ⚠️ FIGMA'S STATUS IS READ ON MOUNT, NOT WHEN THE MODAL OPENS. `FigmaModal` only
@@ -1603,12 +1629,13 @@ export default function WorkspacePage() {
                   .map((ed) => (
                     <span
                       key={ed.userId}
-                      title={`${ed.userName} (${ed.userRole}) viewing ${ed.activeTab}${ed.isPrompting ? " · building" : ""}`}
-                      className={`inline-flex size-7 items-center justify-center rounded-full border text-[11px] font-semibold ${
+                      title={`${ed.userName} (${ed.userRole}) ${ed.activeFile ? `editing ${ed.activeFile} (L${ed.cursorLine ?? 1})` : `viewing ${ed.activeTab}`}${ed.isPrompting ? " · building" : ""}`}
+                      className={`inline-flex size-7 items-center justify-center rounded-full border-2 text-[11px] font-semibold ${
                         ed.isPrompting
                           ? "border-amber-500 bg-amber-500/15 text-amber-700 animate-pulse"
-                          : "border-hairline bg-surface-2 text-ink-2"
+                          : "bg-surface-2 text-ink-2"
                       }`}
+                      style={!ed.isPrompting ? { borderColor: ed.cursorColor } : undefined}
                     >
                       {ed.userName.slice(0, 2).toUpperCase()}
                     </span>
@@ -1686,7 +1713,7 @@ export default function WorkspacePage() {
             )}
             <div className="bb-hairline m-2 flex-1 overflow-hidden rounded-2xl sm:m-3 sm:ml-0" style={{ background: cardBg }}>
               {activeTab === "preview" && <PreviewPanel key={previewKey} previewUrl={shownPreviewUrl} cached={previewCached} onRefresh={() => { setRuntimeError(null); fetchProject(); setPreviewKey((k) => k + 1); }} loading={isBuilding} buildStage={buildStage} mobilePreview={mobilePreview} iframePath={iframePath} frameRef={previewFrameRef} onRuntimeError={setRuntimeError} /* ⭐ Same-origin ONLY while the editor is open — and for the length of an apply, which outlives the panel: dropping the proxy mid-apply would reload the frame and throw away the preview-only edits the user is watching. */ proxiedSrc={visualEditorOpen || visualLocked ? `/api/preview/${encodeURIComponent(projectId)}` : null} />}
-              {activeTab === "code" && <CodePanel projectId={projectId} darkMode={darkMode} onAskAiEdit={handleAskAiEdit} wake={serverWake} onRebuildStarted={() => operation.begin("rebuild")} onRebuildFinished={() => operation.end("rebuild")} />}
+              {activeTab === "code" && <CodePanel projectId={projectId} darkMode={darkMode} onAskAiEdit={handleAskAiEdit} wake={serverWake} onRebuildStarted={() => operation.begin("rebuild")} onRebuildFinished={() => operation.end("rebuild")} activeEditors={activeEditors} remoteDrafts={remoteDrafts} onCursorActivity={setCollabCursor} onDraftChange={handleDraftBroadcast} />}
               {activeTab === "more" && <WorkspaceMore project={project} onProjectChanged={() => void fetchProject()} onPublish={() => void handleDeploy()} onFixIssue={(fixPromptText) => { setChatCollapsed(false); setMobileTab("chat"); void handleSendPrompt(undefined, { ...readRememberedRunOptions(projectId), mode: "build" }, fixPromptText); }} />}
             </div>
             {/* The unsaved-changes bar owns the whole batch: count, undo, discard and apply. */}
@@ -1794,7 +1821,7 @@ export default function WorkspacePage() {
           ) : (
             <div className="h-full overflow-hidden">
               {activeTab === "preview" && <PreviewPanel key={previewKey} previewUrl={shownPreviewUrl} cached={previewCached} onRefresh={() => { setRuntimeError(null); fetchProject(); setPreviewKey((k) => k + 1); }} loading={isBuilding} buildStage={buildStage} mobilePreview={false} iframePath={iframePath} onRuntimeError={setRuntimeError} />}
-              {activeTab === "code" && <CodePanel projectId={projectId} darkMode={darkMode} onAskAiEdit={handleAskAiEdit} wake={serverWake} onRebuildStarted={() => operation.begin("rebuild")} onRebuildFinished={() => operation.end("rebuild")} />}
+              {activeTab === "code" && <CodePanel projectId={projectId} darkMode={darkMode} onAskAiEdit={handleAskAiEdit} wake={serverWake} onRebuildStarted={() => operation.begin("rebuild")} onRebuildFinished={() => operation.end("rebuild")} activeEditors={activeEditors} remoteDrafts={remoteDrafts} onCursorActivity={setCollabCursor} onDraftChange={handleDraftBroadcast} />}
               {activeTab === "more" && <WorkspaceMore project={project} onProjectChanged={() => void fetchProject()} onPublish={() => void handleDeploy()} onFixIssue={(fixPromptText) => { setChatCollapsed(false); setMobileTab("chat"); void handleSendPrompt(undefined, { ...readRememberedRunOptions(projectId), mode: "build" }, fixPromptText); }} />}
             </div>
           )}

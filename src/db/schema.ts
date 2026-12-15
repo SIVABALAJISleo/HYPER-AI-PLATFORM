@@ -92,6 +92,16 @@ export const workspaces = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     plan: text("plan").notNull().default("free"),
+    ssoEnabled: boolean("sso_enabled").notNull().default(false),
+    ssoDomain: text("sso_domain"),
+    ssoEntityId: text("sso_entity_id"),
+    ssoSsoUrl: text("sso_sso_url"),
+    ssoCertificatePem: text("sso_certificate_pem"),
+    scimEnabled: boolean("scim_enabled").notNull().default(false),
+    scimTokenHash: text("scim_token_hash"),
+    internalPublishOnly: boolean("internal_publish_only").notNull().default(false),
+    securityScanSchedule: text("security_scan_schedule").notNull().default("manual"),
+    lastSecuritySweepAt: timestamp("last_security_sweep_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -152,7 +162,11 @@ export const userProjects = pgTable(
     category: text("category"),
     previewImageUrl: text("preview_image_url"),
     isPublic: boolean("is_public").notNull().default(false),
+    visibility: text("visibility").notNull().default("public"),
     remixCount: integer("remix_count").notNull().default(0),
+    securityReviewPriority: text("security_review_priority").notNull().default("standard"),
+    lastSecurityScore: integer("last_security_score"),
+    lastSecurityScanAt: timestamp("last_security_scan_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -177,6 +191,12 @@ export const projectPresence = pgTable(
     userName: text("user_name").notNull(),
     userRole: text("user_role").notNull().default("editor"),
     activeTab: text("active_tab").notNull().default("preview"),
+    activeFile: text("active_file"),
+    cursorLine: integer("cursor_line"),
+    cursorColumn: integer("cursor_column"),
+    selectionEndLine: integer("selection_end_line"),
+    selectionEndColumn: integer("selection_end_column"),
+    cursorColor: text("cursor_color").notNull().default("#2563eb"),
     isPrompting: boolean("is_prompting").notNull().default(false),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -191,9 +211,60 @@ export const userQuotas = pgTable("user_quotas", {
     .primaryKey()
     .references(() => user.id, { onDelete: "cascade" }),
   creditsBalance: numeric("credits_balance", { precision: 12, scale: 2 }).notNull().default("0.00"),
+  rolloverCreditsBalance: numeric("rollover_credits_balance", { precision: 12, scale: 2 }).notNull().default("0.00"),
+  monthlyCreditsGrant: numeric("monthly_credits_grant", { precision: 12, scale: 2 }).notNull().default("0.00"),
+  plan: text("plan").notNull().default("free"),
+  billingCycleStart: timestamp("billing_cycle_start", { withTimezone: true }),
   freeCreditsGranted: boolean("free_credits_granted").notNull().default(false),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const securityMemories = pgTable(
+  "security_memories",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    vcaasProjectId: text("vcaas_project_id"),
+    rule: text("rule").notNull(),
+    filePattern: text("file_pattern").notNull().default("*"),
+    status: text("status").notNull().default("accepted-risk"),
+    note: text("note").notNull(),
+    createdByUserId: text("created_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("security_memories_ws_idx").on(table.workspaceId),
+    index("security_memories_proj_idx").on(table.vcaasProjectId),
+  ]
+);
+
+export const securitySweeps = pgTable(
+  "security_sweeps",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    vcaasProjectId: text("vcaas_project_id").notNull(),
+    scanType: text("scan_type").notNull().default("scheduled-deep"),
+    status: text("status").notNull().default("completed"),
+    score: integer("score").notNull().default(100),
+    criticalCount: integer("critical_count").notNull().default(0),
+    warningCount: integer("warning_count").notNull().default(0),
+    piiCount: integer("pii_count").notNull().default(0),
+    creditsCharged: numeric("credits_charged", { precision: 12, scale: 2 }).notNull().default("0.00"),
+    findingsJson: jsonb("findings_json").$type<Record<string, unknown>[]>().notNull().default([]),
+    summary: text("summary"),
+    triggeredByUserId: text("triggered_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("security_sweeps_ws_created_idx").on(table.workspaceId, table.createdAt),
+    index("security_sweeps_proj_created_idx").on(table.vcaasProjectId, table.createdAt),
+  ]
+);
 
 export const creditLedger = pgTable(
   "credit_ledger",
@@ -258,4 +329,6 @@ export const schema = {
   userQuotas,
   creditLedger,
   auditLogs,
+  securityMemories,
+  securitySweeps,
 };

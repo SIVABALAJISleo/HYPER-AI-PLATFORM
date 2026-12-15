@@ -3,7 +3,7 @@
 import React, { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Loader2, MailWarning } from "lucide-react";
+import { KeyRound, Loader2, MailWarning } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,35 @@ function LoginForm() {
     suspended ? "Your account has been suspended by an administrator." : null
   );
   const [needsVerification, setNeedsVerification] = useState(false);
+  const [ssoBusy, setSsoBusy] = useState(false);
+
+  const handleEnterpriseSso = async () => {
+    if (!email.trim() || ssoBusy) {
+      setErrorMsg("Enter your corporate work email first to look up SAML SSO.");
+      return;
+    }
+    setErrorMsg(null);
+    setSsoBusy(true);
+    try {
+      const res = await fetch("/api/enterprise/sso/initiate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+        data?: { redirectUrl?: string };
+      } | null;
+      if (!res.ok || !json?.ok || !json.data?.redirectUrl) {
+        setErrorMsg(json?.error || "Enterprise SAML SSO is not enabled for that email domain.");
+        return;
+      }
+      window.location.href = json.data.redirectUrl;
+    } finally {
+      setSsoBusy(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,7 +143,7 @@ function LoginForm() {
           />
         </div>
 
-        <Button type="submit" className="w-full" disabled={submitting}>
+        <Button type="submit" className="w-full" disabled={submitting || ssoBusy}>
           {submitting ? (
             <>
               <Loader2 className="mr-2 size-4 animate-spin" />
@@ -123,6 +152,17 @@ function LoginForm() {
           ) : (
             "Sign in"
           )}
+        </Button>
+
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full gap-2"
+          disabled={submitting || ssoBusy}
+          onClick={() => void handleEnterpriseSso()}
+        >
+          {ssoBusy ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />}
+          Continue with Enterprise SAML SSO
         </Button>
 
         <div className="pt-1 text-right">

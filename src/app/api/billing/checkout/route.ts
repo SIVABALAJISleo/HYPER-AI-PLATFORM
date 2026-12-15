@@ -1,9 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authFailed, resolveVcaasContext } from "@/app/api/vcaas/_shared";
 
-const PLAN_PRICES: Record<string, { name: string; monthlyCents: number; annualCents: number; credits: number }> = {
-  pro: { name: "HYPER Pro (200 Credits)", monthlyCents: 1900, annualCents: 18000, credits: 200 },
-  scale: { name: "HYPER Scale (1,000 Credits)", monthlyCents: 4900, annualCents: 46800, credits: 1000 },
+const PLAN_PRICES: Record<string, { name: string; tiers: Record<number, number>; defaultCredits: number; monthlyCents: number }> = {
+  pro: {
+    name: "HYPER Pro",
+    defaultCredits: 20,
+    monthlyCents: 500,
+    tiers: { 20: 500, 50: 1200, 100: 2400, 200: 4500 },
+  },
+  business: {
+    name: "HYPER Business",
+    defaultCredits: 100,
+    monthlyCents: 5000,
+    tiers: { 100: 5000, 200: 9500, 400: 18000, 800: 34000 },
+  },
+  enterprise: {
+    name: "HYPER Enterprise",
+    defaultCredits: 800,
+    monthlyCents: 68000,
+    tiers: { 800: 68000, 1600: 128000, 3200: 240000 },
+  },
+  scale: {
+    name: "HYPER Scale (1,000 Credits)",
+    defaultCredits: 1000,
+    monthlyCents: 4900,
+    tiers: { 1000: 4900 },
+  },
 };
 
 export async function POST(req: NextRequest) {
@@ -18,14 +40,17 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const body = (await req.json().catch(() => null)) as { planId?: string; interval?: string } | null;
-  const plan = body?.planId ? PLAN_PRICES[body.planId] : null;
+  const body = (await req.json().catch(() => null)) as { planId?: string; credits?: number; interval?: string } | null;
+  const planId = body?.planId || "";
+  const plan = planId ? PLAN_PRICES[planId] : null;
   if (!plan) {
     return NextResponse.json({ ok: false, error: "Invalid planId" }, { status: 400 });
   }
 
+  const credits = typeof body?.credits === "number" && plan.tiers[body.credits] ? body.credits : plan.defaultCredits;
+  const baseMonthlyCents = plan.tiers[credits] ?? plan.monthlyCents;
   const isAnnual = body?.interval === "year";
-  const amount = isAnnual ? plan.annualCents : plan.monthlyCents;
+  const amount = isAnnual ? baseMonthlyCents * 10 : baseMonthlyCents;
   const origin = req.nextUrl.origin;
 
   const form = new URLSearchParams({
@@ -33,12 +58,12 @@ export async function POST(req: NextRequest) {
     success_url: `${origin}/?checkout=success`,
     cancel_url: `${origin}/pricing?checkout=cancelled`,
     "line_items[0][price_data][currency]": "usd",
-    "line_items[0][price_data][product_data][name]": plan.name,
+    "line_items[0][price_data][product_data][name]": `${plan.name} (${credits} monthly credits + rollover)`,
     "line_items[0][price_data][unit_amount]": String(amount),
     "line_items[0][quantity]": "1",
     "metadata[userId]": auth.team.userId,
-    "metadata[credits]": String(plan.credits),
-    "metadata[planId]": body!.planId!,
+    "metadata[credits]": String(credits),
+    "metadata[planId]": planId,
   });
 
   const res = await fetch("https://api.stripe.com/v1/checkout/sessions", {

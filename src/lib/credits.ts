@@ -54,14 +54,188 @@ export function resolveVcaasCreditCost(
   return 0;
 }
 
-export async function getUserQuota(userId: string): Promise<{ creditsBalance: number; freeCreditsGranted: boolean }> {
+const ROLLOVER_PERIOD_MS = 30 * 24 * 60 * 60 * 1000;
+
+export function computeMonthlyRolloverState(params: {
+  currentBalance: number;
+  monthlyGrant: number;
+  billingCycleStart: Date;
+  now?: Date;
+}): { due: boolean; rolloverCarry: number; nextBalance: number; nextCycleStart: Date } {
+  const now = params.now ?? new Date();
+  if (params.monthlyGrant <= 0 || now.getTime() - params.billingCycleStart.getTime() < ROLLOVER_PERIOD_MS) {
+    return {
+      due: false,
+      rolloverCarry: 0,
+      nextBalance: params.currentBalance,
+      nextCycleStart: params.billingCycleStart,
+    };
+  }
+  const maxCarryCap = Math.round(params.monthlyGrant * 2 * 100) / 100;
+  const rolloverCarry = Math.round(Math.min(Math.max(params.currentBalance, 0), maxCarryCap) * 100) / 100;
+  const nextBalance = Math.round((rolloverCarry + params.monthlyGrant) * 100) / 100;
+
+  let cycleMs = params.billingCycleStart.getTime();
+  while (now.getTime() - cycleMs >= ROLLOVER_PERIOD_MS) {
+    cycleMs += ROLLOVER_PERIOD_MS;
+  }
+  return {
+    due: true,
+    rolloverCarry,
+    nextBalance,
+    nextCycleStart: new Date(cycleMs),
+  };
+}
+
+export async function applyMonthlyCreditRolloverIfDue(userId: string): Promise<{
+  rolledOver: boolean;
+  creditsBalance: number;
+  rolloverCreditsBalance: number;
+}> {
+  const db = getDb();
+  return db.transaction(async (tx) => {
+    const locked = await tx.execute(
+      sql`SELECT credits_balance, rollover_credits_balance, monthly_credits_grant, plan, billing_cycle_start
+          FROM user_quotas WHERE user_id = ${userId} FOR UPDATE`
+    );
+    const row = locked.rows[0] as
+      | {
+          credits_balance?: string;
+          rollover_credits_balance?: string;
+          monthly_credits_grant?: string;
+          plan?: string;
+          billing_cycle_start?: string | Date | null;
+        }
+      | undefined;
+    if (!row || !row.billing_cycle_start) {
+      return {
+        rolledOver: false,
+        creditsBalance: parseCreditNumeric(row?.credits_balance),
+        rolloverCreditsBalance: parseCreditNumeric(row?.rollover_credits_balance),
+      };
+    }
+
+    const monthlyGrant = parseCreditNumeric(row.monthly_credits_grant);
+    const current = parseCreditNumeric(row.credits_balance);
+    const cycleStart = new Date(row.billing_cycle_start);
+    const calc = computeMonthlyRolloverState({
+      currentBalance: current,
+      monthlyGrant,
+      billingCycleStart: cycleStart,
+    });
+
+    if (!calc.due || (row.plan || "free") === "free") {
+      return {
+        rolledOver: false,
+        creditsBalance: current,
+        rolloverCreditsBalance: parseCreditNumeric(row.rollover_credits_balance),
+      };
+    }
+
+    const nextStr = formatCreditNumeric(calc.nextBalance);
+    const carryStr = formatCreditNumeric(calc.rolloverCarry);
+    const cycleRef = `rollover:${userId}:${calc.nextCycleStart.toISOString().slice(0, 10)}`;
+
+    const existing = await tx
+      .select({ id: creditLedger.id })
+      .from(creditLedger)
+      .where(eq(creditLedger.referenceId, cycleRef))
+      .limit(1);
+
+    if (existing.length > 0) {
+      return {
+        rolledOver: false,
+        creditsBalance: current,
+        rolloverCreditsBalance: parseCreditNumeric(row.rollover_credits_balance),
+      };
+    }
+
+    await tx
+      .update(userQuotas)
+      .set({
+        creditsBalance: nextStr,
+        rolloverCreditsBalance: carryStr,
+        billingCycleStart: calc.nextCycleStart,
+        updatedAt: new Date(),
+      })
+      .where(eq(userQuotas.userId, userId));
+
+    const deltaVal = Math.round((calc.nextBalance - current) * 100) / 100;
+    const deltaStr = deltaVal >= 0 ? formatCreditNumeric(deltaVal) : `-${formatCreditNumeric(Math.abs(deltaVal))}`;
+
+    await tx.insert(creditLedger).values({
+      userId,
+      delta: deltaStr,
+      balanceAfter: nextStr,
+      kind: "monthly_rollover",
+      reason: `Automated monthly credit rollover (${row.plan}, carried ${carryStr})`,
+      referenceId: cycleRef,
+      metadata: { plan: row.plan, monthlyGrant, rolloverCarry: calc.rolloverCarry },
+    });
+
+    await recordAuditLog(
+      {
+        actorUserId: userId,
+        targetUserId: userId,
+        action: "billing.monthly_rollover",
+        resourceType: "user_quotas",
+        resourceId: userId,
+        details: { plan: row.plan, carried: calc.rolloverCarry, monthlyGrant, balanceAfter: calc.nextBalance },
+      },
+      tx
+    );
+
+    return {
+      rolledOver: true,
+      creditsBalance: calc.nextBalance,
+      rolloverCreditsBalance: calc.rolloverCarry,
+    };
+  });
+}
+
+export async function getUserQuota(userId: string): Promise<{
+  creditsBalance: number;
+  rolloverCreditsBalance: number;
+  monthlyCreditsGrant: number;
+  plan: string;
+  freeCreditsGranted: boolean;
+}> {
   const db = getDb();
   const [row] = await db.select().from(userQuotas).where(eq(userQuotas.userId, userId)).limit(1);
   if (!row) {
-    return { creditsBalance: 0, freeCreditsGranted: false };
+    return {
+      creditsBalance: 0,
+      rolloverCreditsBalance: 0,
+      monthlyCreditsGrant: 0,
+      plan: "free",
+      freeCreditsGranted: false,
+    };
   }
+
+  const monthlyGrant = parseCreditNumeric(row.monthlyCreditsGrant);
+  if (
+    row.plan !== "free" &&
+    monthlyGrant > 0 &&
+    row.billingCycleStart &&
+    Date.now() - row.billingCycleStart.getTime() >= ROLLOVER_PERIOD_MS
+  ) {
+    const rolled = await applyMonthlyCreditRolloverIfDue(userId).catch(() => null);
+    if (rolled?.rolledOver) {
+      return {
+        creditsBalance: rolled.creditsBalance,
+        rolloverCreditsBalance: rolled.rolloverCreditsBalance,
+        monthlyCreditsGrant: monthlyGrant,
+        plan: row.plan,
+        freeCreditsGranted: row.freeCreditsGranted,
+      };
+    }
+  }
+
   return {
     creditsBalance: parseCreditNumeric(row.creditsBalance),
+    rolloverCreditsBalance: parseCreditNumeric(row.rolloverCreditsBalance),
+    monthlyCreditsGrant: monthlyGrant,
+    plan: row.plan || "free",
     freeCreditsGranted: row.freeCreditsGranted,
   };
 }
@@ -378,6 +552,8 @@ export async function adjustUserCredits(params: {
   ipAddress?: string | null;
   kind?: string;
   referenceId?: string;
+  planId?: string;
+  monthlyCreditsGrant?: number;
 }): Promise<{ ok: true; balanceAfter: number; alreadyApplied?: boolean } | { ok: false; error: string }> {
   const delta = Math.round(params.delta * 100) / 100;
   if (!Number.isFinite(delta) || delta === 0) {
@@ -427,9 +603,21 @@ export async function adjustUserCredits(params: {
     const nextStr = formatCreditNumeric(next);
     const deltaStr = delta > 0 ? formatCreditNumeric(delta) : `-${formatCreditNumeric(Math.abs(delta))}`;
 
+    const quotaUpdates: Partial<typeof userQuotas.$inferInsert> = {
+      creditsBalance: nextStr,
+      updatedAt: new Date(),
+    };
+    if (params.planId) {
+      quotaUpdates.plan = params.planId;
+      quotaUpdates.billingCycleStart = new Date();
+    }
+    if (typeof params.monthlyCreditsGrant === "number" && params.monthlyCreditsGrant > 0) {
+      quotaUpdates.monthlyCreditsGrant = formatCreditNumeric(params.monthlyCreditsGrant);
+    }
+
     await tx
       .update(userQuotas)
-      .set({ creditsBalance: nextStr, updatedAt: new Date() })
+      .set(quotaUpdates)
       .where(eq(userQuotas.userId, params.targetUserId));
 
     await tx.insert(creditLedger).values({

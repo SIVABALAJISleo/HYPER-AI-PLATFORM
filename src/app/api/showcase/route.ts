@@ -1,8 +1,9 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { authFailed, enforceProjectScope, isRoutableProjectSlug, resolveVcaasContext } from "@/app/api/vcaas/_shared";
 import { getDb, isDatabaseConfigured } from "@/db";
-import { user, userProjects } from "@/db/schema";
+import { ensureEnterpriseSchema } from "@/db/ensure-enterprise";
+import { user, userProjects, workspaces } from "@/db/schema";
 import { recordAuditLog } from "@/lib/audit";
 import { getAuth } from "@/lib/auth";
 import { getProjectAccess } from "@/lib/workspaces";
@@ -24,6 +25,7 @@ export async function GET(req: NextRequest) {
   if (!isDatabaseConfigured()) {
     return NextResponse.json({ ok: true, data: [] });
   }
+  await ensureEnterpriseSchema();
 
   const projectId = req.nextUrl.searchParams.get("projectId")?.trim();
   const db = getDb();
@@ -33,6 +35,8 @@ export async function GET(req: NextRequest) {
       .select({
         projectId: userProjects.vcaasProjectId,
         isPublic: userProjects.isPublic,
+        visibility: userProjects.visibility,
+        workspaceId: userProjects.workspaceId,
         category: userProjects.category,
         title: userProjects.title,
         description: userProjects.description,
@@ -47,7 +51,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ ok: true, data: null });
     }
 
-    if (!row.isPublic) {
+    if (!row.isPublic || row.visibility === "workspace") {
       const session = await getAuth().api.getSession({ headers: req.headers }).catch(() => null);
       const userId = session?.user?.id;
       if (!userId) {
@@ -59,7 +63,30 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ ok: true, data: row });
+    let workspaceInternalOnly = false;
+    if (row.workspaceId) {
+      const [ws] = await db
+        .select({ internalPublishOnly: workspaces.internalPublishOnly })
+        .from(workspaces)
+        .where(eq(workspaces.id, row.workspaceId))
+        .limit(1);
+      workspaceInternalOnly = Boolean(ws?.internalPublishOnly);
+    }
+
+    return NextResponse.json({
+      ok: true,
+      data: {
+        projectId: row.projectId,
+        isPublic: row.isPublic,
+        visibility: workspaceInternalOnly ? "workspace" : row.visibility,
+        workspaceInternalOnly,
+        category: row.category,
+        title: row.title,
+        description: row.description,
+        remixCount: row.remixCount,
+        previewImageUrl: row.previewImageUrl,
+      },
+    });
   }
 
   try {
@@ -76,7 +103,7 @@ export async function GET(req: NextRequest) {
       })
       .from(userProjects)
       .leftJoin(user, eq(user.id, userProjects.userId))
-      .where(eq(userProjects.isPublic, true))
+      .where(and(eq(userProjects.isPublic, true), ne(userProjects.visibility, "workspace")))
       .orderBy(desc(userProjects.remixCount), desc(userProjects.createdAt))
       .limit(60);
 
@@ -105,6 +132,7 @@ export async function PATCH(req: NextRequest) {
   const body = (await req.json().catch(() => null)) as {
     projectId?: string;
     isPublic?: boolean;
+    visibility?: "public" | "workspace";
     category?: string;
     title?: string;
     description?: string;
@@ -119,14 +147,44 @@ export async function PATCH(req: NextRequest) {
   const outOfScope = await enforceProjectScope(auth.team, "PATCH", ["projects", projectId]);
   if (outOfScope) return outOfScope;
 
+  const db = getDb();
+  const [projRow] = await db
+    .select({ workspaceId: userProjects.workspaceId })
+    .from(userProjects)
+    .where(eq(userProjects.vcaasProjectId, projectId))
+    .limit(1);
+
+  if (projRow?.workspaceId) {
+    const [ws] = await db
+      .select({ internalPublishOnly: workspaces.internalPublishOnly })
+      .from(workspaces)
+      .where(eq(workspaces.id, projRow.workspaceId))
+      .limit(1);
+    if (ws?.internalPublishOnly && (body?.isPublic === true || body?.visibility === "public")) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Workspace policy enforces internal-only publishing. Public Showcase and public visibility are blocked.",
+          code: "FORBIDDEN",
+        },
+        { status: 403 }
+      );
+    }
+  }
+
   const updates: Partial<typeof userProjects.$inferInsert> = {};
-  if (typeof body?.isPublic === "boolean") updates.isPublic = body.isPublic;
+  if (body?.visibility === "workspace" || body?.visibility === "public") {
+    updates.visibility = body.visibility;
+    if (body.visibility === "workspace") updates.isPublic = false;
+  }
+  if (typeof body?.isPublic === "boolean") {
+    updates.isPublic = updates.visibility === "workspace" ? false : body.isPublic;
+  }
   if (typeof body?.category === "string") updates.category = body.category.trim().slice(0, 60);
   if (typeof body?.title === "string") updates.title = body.title.trim().slice(0, 80);
   if (typeof body?.description === "string") updates.description = body.description.trim().slice(0, 400);
   if (body && "previewImageUrl" in body) updates.previewImageUrl = body.previewImageUrl ?? null;
 
-  const db = getDb();
   const [updated] = await db
     .update(userProjects)
     .set(updates)
@@ -134,6 +192,7 @@ export async function PATCH(req: NextRequest) {
     .returning({
       projectId: userProjects.vcaasProjectId,
       isPublic: userProjects.isPublic,
+      visibility: userProjects.visibility,
       category: userProjects.category,
       title: userProjects.title,
       description: userProjects.description,

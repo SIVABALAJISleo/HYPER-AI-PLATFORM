@@ -11,6 +11,7 @@ import {
   LogOut,
   Plus,
   Shield,
+  ShieldCheck,
   Trash2,
   UserPlus,
   Users,
@@ -45,6 +46,9 @@ interface AccountSummary {
   role: string;
   emailVerified: boolean;
   creditsBalance: number;
+  rolloverCreditsBalance?: number;
+  monthlyCreditsGrant?: number;
+  plan?: string;
   freeCreditsGranted: boolean;
   activeWorkspaceId?: string | null;
   workspaces?: WorkspaceSummary[];
@@ -346,7 +350,11 @@ export function AccountBar() {
       )}
 
       <span
-        title="Available account credits"
+        title={
+          account.rolloverCreditsBalance && account.rolloverCreditsBalance > 0
+            ? `Plan: ${account.plan || "free"} · Includes ${account.rolloverCreditsBalance.toFixed(2)} rolled-over credits`
+            : `Plan: ${account.plan || "free"} · Available account credits`
+        }
         className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium tabular-nums ${
           isLow
             ? "border-destructive/30 bg-destructive/10 text-destructive"
@@ -355,7 +363,21 @@ export function AccountBar() {
       >
         <Coins className="size-3.5 text-ink-3" />
         {account.creditsBalance.toFixed(2)} credits
+        {account.plan && account.plan !== "free" ? (
+          <span className="rounded bg-primary/10 px-1 py-0.5 text-[10px] font-semibold uppercase text-primary">
+            {account.plan}
+          </span>
+        ) : null}
       </span>
+
+      <Link
+        href="/security"
+        title="Enterprise Security Insights, SSO & Governance"
+        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface-2 px-2.5 text-xs font-medium text-ink transition-colors hover:bg-black/5"
+      >
+        <ShieldCheck className="size-3.5 text-emerald-600" />
+        <span className="hidden md:inline">Security</span>
+      </Link>
 
       {account.role === "admin" ? (
         <Link

@@ -1,9 +1,11 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   AlertOctagonIcon,
   CheckCircle2Icon,
+  ExternalLinkIcon,
   Loader2Icon,
   RefreshCwIcon,
   ShieldAlertIcon,
@@ -36,13 +38,15 @@ export function SecurityPanel({
   const [report, setReport] = React.useState<SecurityScanReport | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [includePii, setIncludePii] = React.useState(false);
 
   const runScan = React.useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
+      const qs = includePii ? "?pii=1" : "";
       const res = await fetch(
-        `/api/vcaas/security-scan/${encodeURIComponent(projectId)}`,
+        `/api/vcaas/security-scan/${encodeURIComponent(projectId)}${qs}`,
         { cache: "no-store" }
       );
       const json = (await res.json().catch(() => null)) as {
@@ -61,7 +65,7 @@ export function SecurityPanel({
     } finally {
       setLoading(false);
     }
-  }, [projectId, onReportLoaded]);
+  }, [projectId, includePii, onReportLoaded]);
 
   React.useEffect(() => {
     if (autoRun) {
@@ -108,23 +112,42 @@ export function SecurityPanel({
             </p>
             <p className="text-xs text-muted-foreground">
               {report
-                ? `${report.scannedFiles} source file${report.scannedFiles === 1 ? "" : "s"} audited · Security score ${report.score}/100`
+                ? `${report.scannedFiles} file${report.scannedFiles === 1 ? "" : "s"} audited · Score ${report.score}/100${report.suppressedCount ? ` · ${report.suppressedCount} suppressed by Security Memory` : ""}`
                 : "Checks hardcoded keys, NEXT_PUBLIC_ leaks, unauthenticated mutations, raw SQL, XSS sinks, and missing secrets."}
             </p>
           </div>
         </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={loading}
-          onClick={() => void runScan()}
-          className="h-7 gap-1.5 text-xs"
-        >
-          <RefreshCwIcon className={cn("size-3", loading && "animate-spin")} />
-          {report ? "Re-scan" : "Scan now"}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border/70 bg-background/80 px-2 py-1 text-[11px] text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={includePii}
+              onChange={(e) => setIncludePii(e.target.checked)}
+              className="size-3 accent-violet-600"
+            />
+            PII audit
+          </label>
+          {!compact && (
+            <Button variant="outline" size="sm" asChild className="h-7 gap-1 text-xs">
+              <Link href="/security">
+                Org Insights
+                <ExternalLinkIcon className="size-3" />
+              </Link>
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={loading}
+            onClick={() => void runScan()}
+            className="h-7 gap-1.5 text-xs"
+          >
+            <RefreshCwIcon className={cn("size-3", loading && "animate-spin")} />
+            {report ? "Re-scan" : "Scan now"}
+          </Button>
+        </div>
       </div>
 
       {error ? (

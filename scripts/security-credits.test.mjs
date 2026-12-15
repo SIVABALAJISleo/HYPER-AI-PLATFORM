@@ -32,6 +32,7 @@ const noopUrl =
     export const gte = () => ({});
     export const sql = () => ({});
     export const getDb = () => ({});
+    export const ensureEnterpriseSchema = async () => {};
     export const creditLedger = {};
     export const user = {};
     export const userQuotas = {};
@@ -208,6 +209,7 @@ test("Stripe billing webhook fails closed without secret, validates HMAC/timesta
   const webhook = await import(
     transpileDataUrl("src/app/api/billing/webhook/route.ts", {
       "next/server": noopUrl,
+      "@/db/ensure-enterprise": noopUrl,
       "@/lib/credits": customCreditsUrl,
     })
   );

@@ -2,6 +2,7 @@ import { and, eq, inArray, or } from "drizzle-orm";
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { getDb, isDatabaseConfigured } from "@/db";
+import { ensureEnterpriseSchema } from "@/db/ensure-enterprise";
 import { userProjects, workspaceMembers } from "@/db/schema";
 import { extractClientIp, recordAuditLog } from "@/lib/audit";
 import { getAuth } from "@/lib/auth";
@@ -60,6 +61,8 @@ export async function resolveVcaasContext(
       ),
     };
   }
+
+  await ensureEnterpriseSchema();
 
   const reqHeaders = req ? new Headers(req.headers) : await headers();
   const ipAddress = extractClientIp(reqHeaders);

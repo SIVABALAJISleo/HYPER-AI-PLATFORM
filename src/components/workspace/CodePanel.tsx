@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import type { ServerWake } from "./use-server-wake";
+import type { ActiveEditorPresence, CursorLocation, RemoteDraftEntry } from "@/lib/collab-types";
 import {
   Loader2,
   RefreshCw,
@@ -59,6 +60,10 @@ interface CodePanelProps {
    */
   onRebuildStarted?: () => void;
   onRebuildFinished?: () => void;
+  activeEditors?: ActiveEditorPresence[];
+  remoteDrafts?: RemoteDraftEntry[];
+  onCursorActivity?: (location: CursorLocation) => void;
+  onDraftChange?: (path: string, content: string) => void;
 }
 
 // ── In-memory byte cache (survives tab switches within the session) ──────────
@@ -381,6 +386,7 @@ function TreeRow({
   toggle,
   selected,
   onSelect,
+  editorsByFile,
 }: {
   node: TreeNode;
   depth: number;
@@ -388,6 +394,7 @@ function TreeRow({
   toggle: (path: string) => void;
   selected: string | null;
   onSelect: (path: string) => void;
+  editorsByFile?: Map<string, ActiveEditorPresence[]>;
 }) {
   const isOpen = expanded.has(node.path);
   const pad = 8 + depth * 12;
@@ -421,6 +428,7 @@ function TreeRow({
                 toggle={toggle}
                 selected={selected}
                 onSelect={onSelect}
+                editorsByFile={editorsByFile}
               />
             ))}
           </div>
@@ -430,6 +438,7 @@ function TreeRow({
   }
 
   const isSelected = selected === node.path;
+  const fileEditors = editorsByFile?.get(node.path) ?? [];
   return (
     <button
       onClick={() => onSelect(node.path)}
@@ -441,13 +450,36 @@ function TreeRow({
       }`}
     >
       {iconForFile(node.path)}
-      <span className="truncate">{node.name}</span>
+      <span className="truncate flex-1 text-left">{node.name}</span>
+      {fileEditors.length > 0 && (
+        <span className="flex items-center gap-0.5 shrink-0">
+          {fileEditors.slice(0, 3).map((ed) => (
+            <span
+              key={ed.userId}
+              title={`${ed.userName} · L${ed.cursorLine ?? 1}:${ed.cursorColumn ?? 1}`}
+              className="size-2 rounded-full"
+              style={{ backgroundColor: ed.cursorColor }}
+            />
+          ))}
+        </span>
+      )}
     </button>
   );
 }
 
 // ── Main component ───────────────────────────────────────────────────────────
-export function CodePanel({ projectId, darkMode, onAskAiEdit, wake, onRebuildStarted, onRebuildFinished }: CodePanelProps) {
+export function CodePanel({
+  projectId,
+  darkMode,
+  onAskAiEdit,
+  wake,
+  onRebuildStarted,
+  onRebuildFinished,
+  activeEditors = [],
+  remoteDrafts = [],
+  onCursorActivity,
+  onDraftChange,
+}: CodePanelProps) {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -480,6 +512,129 @@ export function CodePanel({ projectId, darkMode, onAskAiEdit, wake, onRebuildSta
   /** A written file only reaches the running app after a rebuild — see `handleRebuild`. */
   const [rebuildNeeded, setRebuildNeeded] = useState(false);
   const [rebuilding, setRebuilding] = useState(false);
+
+  const monacoEditorRef = useRef<unknown>(null);
+  const monacoApiRef = useRef<unknown>(null);
+  const remoteDecorationsRef = useRef<string[]>([]);
+  const cursorDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const remoteEditors = useMemo(() => activeEditors.filter((e) => !e.isSelf), [activeEditors]);
+
+  const editorsByFile = useMemo(() => {
+    const map = new Map<string, ActiveEditorPresence[]>();
+    for (const ed of remoteEditors) {
+      if (!ed.activeFile) continue;
+      const list = map.get(ed.activeFile) ?? [];
+      list.push(ed);
+      map.set(ed.activeFile, list);
+    }
+    return map;
+  }, [remoteEditors]);
+
+  // Apply remote collaborator cursors/selections directly into Monaco
+  useEffect(() => {
+    const editor = monacoEditorRef.current as {
+      deltaDecorations?: (oldIds: string[], next: unknown[]) => string[];
+    } | null;
+    const monaco = monacoApiRef.current as {
+      Range?: new (sL: number, sC: number, eL: number, eC: number) => unknown;
+    } | null;
+    if (!editor?.deltaDecorations || !monaco?.Range || !selected) return;
+
+    const sameFileEditors = remoteEditors.filter((e) => e.activeFile === selected && e.cursorLine);
+    const styleId = "hyper-remote-cursors-style";
+    let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement("style");
+      styleEl.id = styleId;
+      document.head.appendChild(styleEl);
+    }
+
+    const cssRules: string[] = [];
+    const decorations: unknown[] = [];
+
+    for (const ed of sameFileEditors) {
+      const safeId = ed.userId.replace(/[^a-zA-Z0-9_-]/g, "");
+      const safeColor = /^#[0-9a-fA-F]{3,8}$/.test(ed.cursorColor) ? ed.cursorColor : "#2563eb";
+      const line = Math.max(1, ed.cursorLine ?? 1);
+      const col = Math.max(1, ed.cursorColumn ?? 1);
+      const endLine = Math.max(1, ed.selectionEndLine ?? line);
+      const endCol = Math.max(1, ed.selectionEndColumn ?? col);
+
+      cssRules.push(`
+        .hyper-caret-${safeId} { border-left: 2px solid ${safeColor}; }
+        .hyper-sel-${safeId} { background-color: ${safeColor}26; border-radius: 2px; }
+        .hyper-tag-${safeId} {
+          margin-left: 8px;
+          padding: 0 5px;
+          border-radius: 4px;
+          font-size: 10px;
+          font-weight: 600;
+          color: #ffffff;
+          background-color: ${safeColor};
+        }
+      `);
+
+      decorations.push({
+        range: new monaco.Range(line, col, line, col),
+        options: {
+          className: `hyper-caret-${safeId}`,
+          beforeContentClassName: `hyper-caret-${safeId}`,
+          after: {
+            content: ` ${ed.userName.split(/\s+/)[0]} `,
+            inlineClassName: `hyper-tag-${safeId}`,
+          },
+          hoverMessage: { value: `**${ed.userName}** (${ed.userRole}) — Line ${line}, Col ${col}` },
+        },
+      });
+
+      if (endLine !== line || endCol !== col) {
+        const sL = line < endLine || (line === endLine && col <= endCol) ? line : endLine;
+        const sC = line < endLine || (line === endLine && col <= endCol) ? col : endCol;
+        const eL = sL === line ? endLine : line;
+        const eC = sL === line ? endCol : col;
+        decorations.push({
+          range: new monaco.Range(sL, sC, eL, eC),
+          options: { className: `hyper-sel-${safeId}` },
+        });
+      }
+    }
+
+    styleEl.textContent = cssRules.join("\n");
+    remoteDecorationsRef.current = editor.deltaDecorations(remoteDecorationsRef.current, decorations);
+  }, [remoteEditors, selected]);
+
+  // Apply incoming remote collaborator live drafts (server presence + fast same-device BroadcastChannel)
+  const appliedRemoteRef = useRef<Record<string, number>>({});
+  useEffect(() => {
+    for (const entry of remoteDrafts) {
+      const prevTs = appliedRemoteRef.current[entry.path] ?? 0;
+      if (entry.updatedAt <= prevTs) continue;
+      appliedRemoteRef.current[entry.path] = entry.updatedAt;
+      setDrafts((prev) => ({ ...prev, [entry.path]: entry.content }));
+    }
+  }, [remoteDrafts]);
+
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel(`hyper-collab:${projectId}`);
+    channel.onmessage = (ev: MessageEvent<{ type?: string; path?: string; content?: string; ts?: number }>) => {
+      if (ev.data?.type === "draft" && ev.data.path && typeof ev.data.content === "string") {
+        appliedRemoteRef.current[ev.data.path] = ev.data.ts ?? Date.now();
+        setDrafts((prev) => ({ ...prev, [ev.data.path!]: ev.data.content! }));
+      }
+    };
+    return () => channel.close();
+  }, [projectId]);
+
+  useEffect(() => {
+    onCursorActivity?.({
+      activeFile: selected,
+      cursorLine: selected ? 1 : null,
+      cursorColumn: selected ? 1 : null,
+      selectionEndLine: selected ? 1 : null,
+      selectionEndColumn: selected ? 1 : null,
+    });
+  }, [selected, onCursorActivity]);
 
   const cacheKey = `${CACHE_PREFIX}${projectId}`;
 
@@ -967,6 +1122,7 @@ export function CodePanel({ projectId, darkMode, onAskAiEdit, wake, onRebuildSta
                   toggle={toggle}
                   selected={selected}
                   onSelect={setSelected}
+                  editorsByFile={editorsByFile}
                 />
               ))
             )}
@@ -994,6 +1150,19 @@ export function CodePanel({ projectId, darkMode, onAskAiEdit, wake, onRebuildSta
                   </span>
                 )}
                 <span className="text-[10px] text-ink-4 shrink-0">{humanSize(selectedSize)}</span>
+                {selected && (editorsByFile.get(selected)?.length ?? 0) > 0 && (
+                  <div className="hidden sm:flex items-center gap-1 ml-1">
+                    {editorsByFile.get(selected)!.map((ed) => (
+                      <span
+                        key={ed.userId}
+                        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold text-white"
+                        style={{ backgroundColor: ed.cursorColor }}
+                      >
+                        {ed.userName.split(/\s+/)[0]} · L{ed.cursorLine ?? 1}:{ed.cursorColumn ?? 1}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 <div className="flex-1" />
                 {selectedKind === "text" && (
                   <Button
@@ -1055,6 +1224,12 @@ export function CodePanel({ projectId, darkMode, onAskAiEdit, wake, onRebuildSta
                           }
                           return { ...prev, [selected]: next };
                         });
+                        onDraftChange?.(selected, next);
+                        if (typeof BroadcastChannel !== "undefined") {
+                          const bc = new BroadcastChannel(`hyper-collab:${projectId}`);
+                          bc.postMessage({ type: "draft", path: selected, content: next, ts: Date.now() });
+                          bc.close();
+                        }
                       }}
                       /* ⭐ NO ERROR SQUIGGLES — the platform's helper, copied verbatim. Every
                          marker here is a false positive (one file, no tsconfig, no
@@ -1062,12 +1237,28 @@ export function CodePanel({ projectId, darkMode, onAskAiEdit, wake, onRebuildSta
                          between the two. See `silenceMonacoDiagnostics`. */
                       beforeMount={silenceMonacoDiagnostics}
                       onMount={(editor, monaco) => {
+                        monacoEditorRef.current = editor;
+                        monacoApiRef.current = monaco;
                         /* ⌘S / Ctrl+S. Monaco owns the keystroke while focused, so the
                            command has to be registered on the editor itself — a window
                            listener never sees it. `saveRef` keeps it pointing at a current
                            closure rather than the one that existed at mount. */
                         editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
                           void saveRef.current();
+                        });
+                        editor.onDidChangeCursorSelection((ev) => {
+                          if (!onCursorActivity) return;
+                          if (cursorDebounceRef.current) clearTimeout(cursorDebounceRef.current);
+                          const sel = ev.selection;
+                          cursorDebounceRef.current = setTimeout(() => {
+                            onCursorActivity({
+                              activeFile: selected,
+                              cursorLine: sel.positionLineNumber,
+                              cursorColumn: sel.positionColumn,
+                              selectionEndLine: sel.endLineNumber,
+                              selectionEndColumn: sel.endColumn,
+                            });
+                          }, 250);
                         });
                       }}
                       theme={darkMode ? "vs-dark" : "light"}

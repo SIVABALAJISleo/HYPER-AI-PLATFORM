@@ -11,6 +11,7 @@ import {
 import { MAX_AUTO_FIX_ATTEMPTS, type PreviewRuntimeError } from "@/lib/preview-health";
 import { vcaasApi } from "@/lib/vcaas";
 import { DiffViewer } from "@/components/workspace/DiffViewer";
+import { PlanReviewCard } from "@/components/workspace/PlanReviewCard";
 import { GithubPromptButton } from "@/components/prompt/GithubPromptButton";
 import { RunOptionsMenu, RunOptionsChips, useRunOptions } from "@/components/workspace/RunOptionsMenu";
 import { AttachmentPreviews } from "@/components/workspace/AttachmentPreview";
@@ -489,7 +490,7 @@ function isChatResponseMessage(msg: ConversationMessage): boolean {
   return msg.meta?.kind === "chat" || msg.meta?.mode === "chat";
 }
 
-function BuildGroup({ group, projectId, onTellAi, onApprovePlan, isBuilding, projectSecrets }: { group: MessageGroup; projectId: string; onTellAi: (count: number) => void; onApprovePlan: (planText: string) => void; isBuilding: boolean; projectSecrets?: VcaasSecret[] }) {
+function BuildGroup({ group, projectId, onTellAi, onApprovePlan, onRevisePlan, sessionPlanTexts, isBuilding, projectSecrets }: { group: MessageGroup; projectId: string; onTellAi: (count: number) => void; onApprovePlan: (planText: string) => void; onRevisePlan: (revisionPrompt: string) => void; sessionPlanTexts?: string[]; isBuilding: boolean; projectSecrets?: VcaasSecret[] }) {
   const [expanded, setExpanded] = useState(false);
   const [diffOpen, setDiffOpen] = useState(false);
   const hasBuildMsgs = (group.buildMsgs?.length || 0) > 0;
@@ -528,27 +529,15 @@ function BuildGroup({ group, projectId, onTellAi, onApprovePlan, isBuilding, pro
               <FormattedText text={group.finishMsg.message} />
             </div>
           ) : isPlan ? (
-            <div className="rounded-2xl border border-violet-500/30 bg-violet-500/[0.04] p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-violet-600 dark:text-violet-300">
-                  <ListTodo className="size-3.5" />
-                  Architectural Plan (Read-Only)
-                </span>
-              </div>
-              <FormattedText text={group.finishMsg.message} />
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-violet-500/20 pt-3">
-                <span className="text-xs text-ink-3">Review this architecture or edit instructions before writing code.</span>
-                <button
-                  type="button"
-                  disabled={isBuilding}
-                  onClick={() => onApprovePlan(group.finishMsg!.message)}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-                >
-                  <Sparkles className="size-3.5" />
-                  Approve &amp; Build
-                </button>
-              </div>
-            </div>
+            <PlanReviewCard
+              projectId={projectId}
+              planKey={String(group.finishMsg.versionId || group.finishMsg.createdAt || "plan-latest")}
+              initialText={group.finishMsg.message}
+              sessionPlanTexts={sessionPlanTexts}
+              isBuilding={isBuilding}
+              onApprovePlan={onApprovePlan}
+              onRevisePlan={onRevisePlan}
+            />
           ) : isChat ? (
             <div className="rounded-2xl border border-hairline bg-surface-2/70 p-3.5">
               <div className="mb-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-ink-3">
@@ -657,6 +646,12 @@ export function ChatPanel({
     onSend(undefined, buildOptions, `Approve and implement the following architectural plan accurately in full:\n\n${planText}`);
   }, [onSend, runOptions, setRunOptions]);
 
+  const handleRevisePlan = useCallback((revisionPrompt: string) => {
+    const planOptions: AgentRunOptions = { ...runOptions, mode: "plan" };
+    setRunOptions(planOptions);
+    onSend(undefined, planOptions, revisionPrompt);
+  }, [onSend, runOptions, setRunOptions]);
+
   const handleTellAiSecretsReady = useCallback((count: number) => {
     const msg = `I have already filled and saved ${count} secret key${count > 1 ? "s" : ""}. Please continue.`;
     setPrompt(msg);
@@ -736,6 +731,10 @@ export function ChatPanel({
   }, [isBuilding, uploadAndAttach]);
 
   const messageGroups = groupMessages(messages);
+  const allPlanTexts = messageGroups
+    .map((g) => (g.type === "build-group" ? g.finishMsg : g.messages[0]))
+    .filter((m): m is ConversationMessage => Boolean(m && isPlanResponseMessage(m)))
+    .map((m) => m.message);
   const hiddenCount = Math.max(0, messageGroups.length - visibleCount);
   // Keep original indices as keys so React reuses nodes correctly across loads.
   const visibleGroups = messageGroups
@@ -778,7 +777,7 @@ export function ChatPanel({
         )}
 
         {visibleGroups.map(({ group, gi }) => {
-          if (group.type === "build-group") return <BuildGroup key={gi} group={group} projectId={projectId} onTellAi={handleTellAiSecretsReady} onApprovePlan={handleApprovePlan} isBuilding={isBuilding} projectSecrets={projectSecrets} />;
+          if (group.type === "build-group") return <BuildGroup key={gi} group={group} projectId={projectId} onTellAi={handleTellAiSecretsReady} onApprovePlan={handleApprovePlan} onRevisePlan={handleRevisePlan} sessionPlanTexts={allPlanTexts} isBuilding={isBuilding} projectSecrets={projectSecrets} />;
           const msg = group.messages[0];
           if (msg.author === "user") {
             return <UserMessage key={gi} text={msg.message} files={msg.inputFiles} />;
@@ -786,25 +785,16 @@ export function ChatPanel({
           // Agent message - NO background
           if (isPlanResponseMessage(msg)) {
             return (
-              <div key={gi} className="max-w-full rounded-2xl border border-violet-500/30 bg-violet-500/[0.04] p-4 space-y-3">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-violet-600 dark:text-violet-300">
-                  <ListTodo className="size-3.5" />
-                  Architectural Plan (Read-Only)
-                </span>
-                <FormattedText text={msg.message} />
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-violet-500/20 pt-3">
-                  <span className="text-xs text-ink-3">Approve to write code and update your live preview.</span>
-                  <button
-                    type="button"
-                    disabled={isBuilding}
-                    onClick={() => handleApprovePlan(msg.message)}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-                  >
-                    <Sparkles className="size-3.5" />
-                    Approve &amp; Build
-                  </button>
-                </div>
-              </div>
+              <PlanReviewCard
+                key={gi}
+                projectId={projectId}
+                planKey={String(msg.versionId || msg.createdAt || `msg-${gi}`)}
+                initialText={msg.message}
+                sessionPlanTexts={allPlanTexts}
+                isBuilding={isBuilding}
+                onApprovePlan={handleApprovePlan}
+                onRevisePlan={handleRevisePlan}
+              />
             );
           }
           return <div key={gi} className="max-w-full"><FormattedText text={msg.message} /></div>;

@@ -1,15 +1,33 @@
 export type SecuritySeverity = "critical" | "warning" | "info";
 
+export type SecurityRuleId =
+  | "hardcoded-secret"
+  | "public-sensitive-env"
+  | "unauthenticated-api-mutation"
+  | "raw-sql-interpolation"
+  | "xss-sink"
+  | "missing-secret"
+  | "enterprise-pii-exposure"
+  | "ai-pentest-vector";
+
+export interface SecurityMemoryRule {
+  id?: string;
+  rule: string;
+  filePattern: string;
+  status: string;
+  note?: string;
+}
+
+export interface SecurityScanOptions {
+  includePii?: boolean;
+  deepPentest?: boolean;
+  memories?: SecurityMemoryRule[];
+}
+
 export interface SecurityFinding {
   id: string;
   severity: SecuritySeverity;
-  rule:
-    | "hardcoded-secret"
-    | "public-sensitive-env"
-    | "unauthenticated-api-mutation"
-    | "raw-sql-interpolation"
-    | "xss-sink"
-    | "missing-secret";
+  rule: SecurityRuleId;
   title: string;
   description: string;
   file: string;
@@ -23,6 +41,9 @@ export interface SecurityScanReport {
   criticalCount: number;
   warningCount: number;
   infoCount: number;
+  piiCount: number;
+  suppressedCount: number;
+  reviewPriority: "critical" | "high" | "standard" | "low";
   score: number;
   findings: SecurityFinding[];
   scannedAt: string;
@@ -86,16 +107,46 @@ export function buildSecurityFixPrompt(finding: SecurityFinding): string {
     .join("\n");
 }
 
+const PII_LOGGING_OR_EXPOSURE_REGEX =
+  /\b(?:console\.(?:log|info|warn|error)|JSON\.stringify)\s*\([^)]*\b(?:ssn|socialSecurity|passportNumber|taxId|creditCard|cardNumber|cvv|dateOfBirth|dob)\b/i;
+const RAW_PII_LITERAL_REGEX = /\b\d{3}-\d{2}-\d{4}\b/;
+const SSRF_FETCH_REGEX = /\bfetch\s*\(\s*(?:req\.nextUrl|searchParams\.get|body\.|url\b)/i;
+const OPEN_REDIRECT_REGEX = /NextResponse\.redirect\s*\(\s*(?:new\s+URL\s*\(\s*)?(?:req\.nextUrl\.searchParams|searchParams\.get|redirectUrl|nextUrl)/i;
+const PATH_TRAVERSAL_REGEX = /(?:readFile|readFileSync|writeFile|writeFileSync|createReadStream)\s*\(\s*path\.(?:join|resolve)\s*\([^)]*(?:params|query|body|req)/i;
+const WEAK_HASH_REGEX = /createHash\s*\(\s*['"](?:md5|sha1)['"]\s*\)/i;
+
+function matchesFilePattern(filePath: string, pattern: string): boolean {
+  const clean = pattern.trim();
+  if (!clean || clean === "*") return true;
+  if (clean.endsWith("*")) return filePath.startsWith(clean.slice(0, -1));
+  return filePath === clean || filePath.includes(clean);
+}
+
 export function scanProjectSecurity(
   projectId: string,
   files: Record<string, string>,
-  configuredSecretNames: string[] = []
+  configuredSecretNames: string[] = [],
+  options: SecurityScanOptions = {}
 ): SecurityScanReport {
   const configuredSet = new Set(configuredSecretNames.map((s) => s.trim()).filter(Boolean));
+  const memories = options.memories ?? [];
   const findings: SecurityFinding[] = [];
   let scannedFiles = 0;
+  let suppressedCount = 0;
+
+  const isSuppressed = (rule: string, file: string) =>
+    memories.some(
+      (m) =>
+        (m.status === "accepted-risk" || m.status === "remediated") &&
+        (m.rule === rule || m.rule === "*") &&
+        matchesFilePattern(file, m.filePattern)
+    );
 
   const push = (item: Omit<SecurityFinding, "id">) => {
+    if (isSuppressed(item.rule, item.file)) {
+      suppressedCount += 1;
+      return;
+    }
     findings.push({
       ...item,
       id: `${item.rule}:${item.file}:${item.line}:${findings.length}`,
@@ -230,6 +281,74 @@ export function scanProjectSecurity(
         snippet: loc.snippet,
       });
     }
+
+    // 7) Enterprise PII scanning (optional / Enterprise sweep mode)
+    if (options.includePii) {
+      const lines = content.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        if (PII_LOGGING_OR_EXPOSURE_REGEX.test(lines[i]) || RAW_PII_LITERAL_REGEX.test(lines[i])) {
+          push({
+            severity: "warning",
+            rule: "enterprise-pii-exposure",
+            title: "Potential unredacted PII logging or exposure",
+            description: "Avoid logging or serializing raw SSN, card numbers, passport IDs, or DOB fields directly.",
+            file: filePath,
+            line: i + 1,
+            snippet: lines[i].trim().slice(0, 140),
+          });
+          break;
+        }
+      }
+    }
+
+    // 8) Deep attack-surface / AI penetration-test static vectors
+    if (options.deepPentest) {
+      const lines = content.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        const lineText = lines[i];
+        if (SSRF_FETCH_REGEX.test(lineText)) {
+          push({
+            severity: "critical",
+            rule: "ai-pentest-vector",
+            title: "Potential SSRF: unvalidated dynamic fetch URL",
+            description: "Validate external URLs with an allowlist & private-IP rejection guard before server-side fetch().",
+            file: filePath,
+            line: i + 1,
+            snippet: lineText.trim().slice(0, 140),
+          });
+        } else if (OPEN_REDIRECT_REGEX.test(lineText)) {
+          push({
+            severity: "warning",
+            rule: "ai-pentest-vector",
+            title: "Potential Open Redirect from request query parameter",
+            description: "Constrain redirect targets to relative same-origin paths or explicit allowlists.",
+            file: filePath,
+            line: i + 1,
+            snippet: lineText.trim().slice(0, 140),
+          });
+        } else if (PATH_TRAVERSAL_REGEX.test(lineText)) {
+          push({
+            severity: "critical",
+            rule: "ai-pentest-vector",
+            title: "Potential Path Traversal in filesystem read/write",
+            description: "Sanitize user-supplied paths and verify resolved path starts within the safe base directory.",
+            file: filePath,
+            line: i + 1,
+            snippet: lineText.trim().slice(0, 140),
+          });
+        } else if (WEAK_HASH_REGEX.test(lineText)) {
+          push({
+            severity: "warning",
+            rule: "ai-pentest-vector",
+            title: "Weak cryptographic hash algorithm (MD5/SHA-1)",
+            description: "Use SHA-256/HMAC or scrypt/argon2 instead of MD5/SHA-1 for security-sensitive hashes.",
+            file: filePath,
+            line: i + 1,
+            snippet: lineText.trim().slice(0, 140),
+          });
+        }
+      }
+    }
   }
 
   findings.sort((a, b) => {
@@ -240,7 +359,10 @@ export function scanProjectSecurity(
   const criticalCount = findings.filter((f) => f.severity === "critical").length;
   const warningCount = findings.filter((f) => f.severity === "warning").length;
   const infoCount = findings.filter((f) => f.severity === "info").length;
+  const piiCount = findings.filter((f) => f.rule === "enterprise-pii-exposure").length;
   const score = Math.max(0, 100 - criticalCount * 25 - warningCount * 8 - infoCount * 2);
+  const reviewPriority: SecurityScanReport["reviewPriority"] =
+    criticalCount > 0 ? "critical" : warningCount >= 3 ? "high" : warningCount > 0 ? "standard" : "low";
 
   return {
     projectId,
@@ -248,6 +370,9 @@ export function scanProjectSecurity(
     criticalCount,
     warningCount,
     infoCount,
+    piiCount,
+    suppressedCount,
+    reviewPriority,
     score,
     findings,
     scannedAt: new Date().toISOString(),

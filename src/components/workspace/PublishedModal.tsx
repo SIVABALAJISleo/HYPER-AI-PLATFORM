@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ExternalLinkIcon, GlobeIcon, PartyPopperIcon, SparklesIcon } from "lucide-react";
+import { ExternalLinkIcon, GlobeIcon, LockIcon, PartyPopperIcon, SparklesIcon } from "lucide-react";
 import { CopyButton, Modal, StatusPill } from "@/components/primitives";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -55,6 +55,8 @@ export function PublishedModal({
     const t = useT();
     const url = toAbsoluteProjectUrl(host) || `https://${host}`;
     const [isPublic, setIsPublic] = React.useState(false);
+    const [visibility, setVisibility] = React.useState<"public" | "workspace">("public");
+    const [workspaceInternalOnly, setWorkspaceInternalOnly] = React.useState(false);
     const [category, setCategory] = React.useState("SaaS & Dashboards");
     const [savingShowcase, setSavingShowcase] = React.useState(false);
 
@@ -66,10 +68,17 @@ export function PublishedModal({
                 const res = await fetch(`/api/showcase?projectId=${encodeURIComponent(projectId)}`, { cache: "no-store" });
                 const json = (await res.json().catch(() => null)) as {
                     ok?: boolean;
-                    data?: { isPublic?: boolean; category?: string | null } | null;
+                    data?: {
+                        isPublic?: boolean;
+                        visibility?: "public" | "workspace";
+                        workspaceInternalOnly?: boolean;
+                        category?: string | null;
+                    } | null;
                 } | null;
                 if (!cancelled && res.ok && json?.ok && json.data) {
                     setIsPublic(Boolean(json.data.isPublic));
+                    setVisibility(json.data.visibility === "workspace" ? "workspace" : "public");
+                    setWorkspaceInternalOnly(Boolean(json.data.workspaceInternalOnly));
                     if (json.data.category) setCategory(json.data.category);
                 }
             } catch {
@@ -81,24 +90,42 @@ export function PublishedModal({
         };
     }, [open, projectId]);
 
-    const updateShowcase = async (nextPublic: boolean, nextCategory: string) => {
+    const updateShowcase = async (
+        nextPublic: boolean,
+        nextCategory: string,
+        nextVisibility: "public" | "workspace" = visibility
+    ) => {
         if (!projectId) return;
         setSavingShowcase(true);
         try {
+            const effectivePublic = nextVisibility === "workspace" ? false : nextPublic;
             const res = await fetch("/api/showcase", {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ projectId, isPublic: nextPublic, category: nextCategory }),
+                body: JSON.stringify({
+                    projectId,
+                    isPublic: effectivePublic,
+                    visibility: nextVisibility,
+                    category: nextCategory,
+                }),
             });
+            const json = (await res.json().catch(() => null)) as { error?: string } | null;
             if (res.ok) {
-                setIsPublic(nextPublic);
+                setIsPublic(effectivePublic);
+                setVisibility(nextVisibility);
                 setCategory(nextCategory);
-                toast.success(nextPublic ? "Published to Community Showcase!" : "Removed from Community Showcase");
+                toast.success(
+                    nextVisibility === "workspace"
+                        ? "Restricted to Workspace-Only internal access"
+                        : effectivePublic
+                        ? "Published to Community Showcase!"
+                        : "Visibility settings updated"
+                );
             } else {
-                toast.error("Could not update Showcase settings.");
+                toast.error(json?.error || "Could not update publishing settings.");
             }
         } catch {
-            toast.error("Could not update Showcase settings.");
+            toast.error("Could not update publishing settings.");
         } finally {
             setSavingShowcase(false);
         }
@@ -156,6 +183,31 @@ export function PublishedModal({
 
                 {projectId ? (
                     <section className="rounded-xl border p-3.5 space-y-3 bg-surface-sunken/40">
+                        {/* Workspace-Only Internal Publishing Gate */}
+                        <div className="flex items-center justify-between gap-3 border-b pb-3">
+                            <div className="flex items-start gap-2.5 min-w-0">
+                                <LockIcon className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden />
+                                <div>
+                                    <Label htmlFor="publish-internal-gate" className="text-sm font-medium cursor-pointer">
+                                        Workspace-Only Internal Gate
+                                    </Label>
+                                    <p className="text-xs text-muted-foreground">
+                                        {workspaceInternalOnly
+                                            ? "Enforced org-wide by workspace policy (members only)."
+                                            : "Restrict visibility to signed-in workspace members instead of public listing."}
+                                    </p>
+                                </div>
+                            </div>
+                            <Switch
+                                id="publish-internal-gate"
+                                checked={visibility === "workspace" || workspaceInternalOnly}
+                                disabled={savingShowcase || workspaceInternalOnly}
+                                onCheckedChange={(checked) =>
+                                    void updateShowcase(checked ? false : isPublic, category, checked ? "workspace" : "public")
+                                }
+                            />
+                        </div>
+
                         <div className="flex items-center justify-between gap-3">
                             <div className="flex items-start gap-2.5 min-w-0">
                                 <SparklesIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
@@ -170,9 +222,9 @@ export function PublishedModal({
                             </div>
                             <Switch
                                 id="publish-showcase-toggle"
-                                checked={isPublic}
-                                disabled={savingShowcase}
-                                onCheckedChange={(checked) => void updateShowcase(checked, category)}
+                                checked={isPublic && visibility !== "workspace" && !workspaceInternalOnly}
+                                disabled={savingShowcase || visibility === "workspace" || workspaceInternalOnly}
+                                onCheckedChange={(checked) => void updateShowcase(checked, category, "public")}
                             />
                         </div>
                         {isPublic ? (

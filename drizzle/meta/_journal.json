@@ -15,6 +15,13 @@
       "when": 1797264179771,
       "tag": "0001_rapid_jigsaw",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797299929202,
+      "tag": "0002_clammy_smasher",
+      "breakpoints": true
     }
   ]
 }

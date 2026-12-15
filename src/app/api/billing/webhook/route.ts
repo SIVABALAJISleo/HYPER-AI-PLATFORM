@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { ensureEnterpriseSchema } from "@/db/ensure-enterprise";
 import { adjustUserCredits } from "@/lib/credits";
 
 const MAX_SIGNATURE_AGE_SECONDS = 300;
@@ -63,6 +64,7 @@ export async function POST(req: NextRequest) {
     const userId = meta?.userId;
     const credits = Number(meta?.credits || 0);
     if (userId && Number.isFinite(credits) && credits > 0) {
+      await ensureEnterpriseSchema().catch(() => {});
       const refSuffix = event.id || obj?.id;
       await adjustUserCredits({
         adminUserId: userId,
@@ -70,6 +72,8 @@ export async function POST(req: NextRequest) {
         delta: credits,
         kind: "stripe_purchase",
         referenceId: refSuffix ? `stripe:${refSuffix}` : undefined,
+        planId: meta?.planId || "pro",
+        monthlyCreditsGrant: credits,
         reason: `Stripe checkout (${meta?.planId || "plan"})`,
       });
     }

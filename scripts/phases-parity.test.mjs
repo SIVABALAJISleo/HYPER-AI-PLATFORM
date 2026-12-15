@@ -141,3 +141,73 @@ test("generateAppFiles auto-rotates past expired/401 keys to the next working pr
     process.env = backupEnv;
   }
 });
+
+test("parsePlanBlocks & buildTargetedPlanRevisionPrompt support paragraph highlighting and targeted feedback", () => {
+  const { parsePlanBlocks, buildTargetedPlanRevisionPrompt } = loadTsModule("src/lib/plan-review.ts");
+  const samplePlan = [
+    "## Overview",
+    "Build a multi-tenant project portal with Postgres persistence.",
+    "",
+    "## Implementation Steps",
+    "1. Add auth and workspace routes.",
+  ].join("\n");
+
+  const blocks = parsePlanBlocks(samplePlan);
+  assert.ok(blocks.length >= 4);
+  assert.equal(blocks[0].kind, "heading");
+  assert.equal(blocks[1].kind, "paragraph");
+
+  const revisedPrompt = buildTargetedPlanRevisionPrompt(samplePlan, {
+    1: "Use Postgres RLS policies alongside API checks.",
+  });
+  assert.ok(revisedPrompt.includes("Build a multi-tenant project portal"));
+  assert.ok(revisedPrompt.includes("Use Postgres RLS policies alongside API checks."));
+});
+
+test("scanProjectSecurity supports Enterprise PII audit, deep pentest vectors, and Security Memory suppression", () => {
+  const { scanProjectSecurity } = loadTsModule("src/lib/security-scanner.ts");
+  const files = {
+    "src/app/api/profile/route.ts": [
+      "import crypto from 'node:crypto';",
+      "export async function POST(req) {",
+      "  console.log({ ssn: req.body.ssn });",
+      "  const h = crypto.createHash('md5').update('pw').digest('hex');",
+      "  return Response.redirect(req.nextUrl.searchParams.get('next'));",
+      "}",
+    ].join("\n"),
+  };
+
+  const fullReport = scanProjectSecurity("ent-app", files, [], { includePii: true, deepPentest: true });
+  assert.ok(fullReport.piiCount >= 1);
+  assert.ok(fullReport.findings.some((f) => f.rule === "enterprise-pii-exposure"));
+  assert.ok(fullReport.findings.some((f) => f.rule === "ai-pentest-vector"));
+
+  const suppressedReport = scanProjectSecurity("ent-app", files, [], {
+    includePii: true,
+    deepPentest: true,
+    memories: [{ rule: "enterprise-pii-exposure", filePattern: "src/app/api/profile/*", status: "accepted-risk" }],
+  });
+  assert.equal(suppressedReport.piiCount, 0);
+  assert.ok(suppressedReport.suppressedCount >= 1);
+});
+
+test("computeMonthlyRolloverState carries unused credits up to 2x monthly cap on due renewal", () => {
+  const { computeMonthlyRolloverState } = loadTsModule("src/lib/credits.ts");
+  const oldStart = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
+  const res = computeMonthlyRolloverState({
+    currentBalance: 250,
+    monthlyGrant: 100,
+    billingCycleStart: oldStart,
+  });
+
+  assert.equal(res.due, true);
+  assert.equal(res.rolloverCarry, 200);
+  assert.equal(res.nextBalance, 300);
+
+  const notDue = computeMonthlyRolloverState({
+    currentBalance: 50,
+    monthlyGrant: 100,
+    billingCycleStart: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000),
+  });
+  assert.equal(notDue.due, false);
+});
