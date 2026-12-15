@@ -1,66 +1,34 @@
 import crypto from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
-import { getDb, isDatabaseConfigured } from "@/db";
-import { ensureEnterpriseSchema } from "@/db/ensure-enterprise";
-import { user, workspaceMembers, workspaces } from "@/db/schema";
+import { getDb } from "@/db";
+import { scimGroupRoleMappings, user, workspaceMembers } from "@/db/schema";
 import { recordAuditLog } from "@/lib/audit";
 import { grantInitialFreeCredits } from "@/lib/credits";
+import { authenticateScimRequest } from "@/lib/scim-auth";
+import { resolveWorkspaceRoleFromGroups } from "@/lib/sso-session";
 
 export const dynamic = "force-dynamic";
-
-async function authenticateScimRequest(req: NextRequest): Promise<{
-  ok: true;
-  workspaceId: string;
-  ownerUserId: string;
-} | { ok: false; response: NextResponse }> {
-  if (!isDatabaseConfigured()) {
-    return { ok: false, response: NextResponse.json({ detail: "Database not configured" }, { status: 503 }) };
-  }
-  await ensureEnterpriseSchema();
-
-  const authHeader = req.headers.get("authorization") || "";
-  const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
-  const rawToken = match?.[1]?.trim() || "";
-  if (!rawToken) {
-    return {
-      ok: false,
-      response: NextResponse.json({ schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"], detail: "Missing Bearer token", status: "401" }, { status: 401 }),
-    };
-  }
-
-  const hash = crypto.createHash("sha256").update(rawToken).digest("hex");
-  const [ws] = await getDb()
-    .select({ id: workspaces.id, ownerUserId: workspaces.ownerUserId })
-    .from(workspaces)
-    .where(and(eq(workspaces.scimEnabled, true), eq(workspaces.scimTokenHash, hash)))
-    .limit(1);
-
-  if (!ws) {
-    return {
-      ok: false,
-      response: NextResponse.json({ schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"], detail: "Invalid or revoked SCIM token", status: "401" }, { status: 401 }),
-    };
-  }
-
-  return { ok: true, workspaceId: ws.id, ownerUserId: ws.ownerUserId };
-}
 
 export async function GET(req: NextRequest) {
   const scim = await authenticateScimRequest(req);
   if (scim.ok === false) return scim.response;
 
-  const members = await getDb()
-    .select({
-      userId: user.id,
-      email: user.email,
-      name: user.name,
-      banned: user.banned,
-      role: workspaceMembers.role,
-    })
-    .from(workspaceMembers)
-    .innerJoin(user, eq(user.id, workspaceMembers.userId))
-    .where(eq(workspaceMembers.workspaceId, scim.workspaceId));
+  const db = getDb();
+  const [members, groupRows] = await Promise.all([
+    db
+      .select({
+        userId: user.id,
+        email: user.email,
+        name: user.name,
+        banned: user.banned,
+        role: workspaceMembers.role,
+      })
+      .from(workspaceMembers)
+      .innerJoin(user, eq(user.id, workspaceMembers.userId))
+      .where(eq(workspaceMembers.workspaceId, scim.workspaceId)),
+    db.select().from(scimGroupRoleMappings).where(eq(scimGroupRoleMappings.workspaceId, scim.workspaceId)),
+  ]);
 
   return NextResponse.json({
     schemas: ["urn:ietf:params:scim:api:messages:2.0:ListResponse"],
@@ -73,6 +41,9 @@ export async function GET(req: NextRequest) {
       active: !m.banned,
       emails: [{ value: m.email, primary: true }],
       roles: [{ value: m.role }],
+      groups: groupRows
+        .filter((g) => (g.memberUserIdsJson || []).includes(m.userId))
+        .map((g) => ({ value: g.externalGroupId, display: g.displayName })),
     })),
   });
 }
@@ -86,6 +57,7 @@ export async function POST(req: NextRequest) {
     displayName?: string;
     emails?: { value?: string }[];
     role?: string;
+    groups?: { value?: string; display?: string }[];
   } | null;
 
   const email = (body?.userName || body?.emails?.[0]?.value || "").trim().toLowerCase();
@@ -94,9 +66,16 @@ export async function POST(req: NextRequest) {
   }
 
   const displayName = (body?.displayName || email.split("@")[0] || "Enterprise User").trim().slice(0, 80);
-  const role = body?.role === "admin" || body?.role === "viewer" ? body.role : "editor";
-  const db = getDb();
+  const incomingGroups = Array.isArray(body?.groups)
+    ? body.groups.map((g) => (g.display || g.value || "").trim()).filter(Boolean)
+    : [];
+  const baseRole = body?.role === "admin" || body?.role === "viewer" ? body.role : "editor";
+  const role =
+    incomingGroups.length > 0
+      ? await resolveWorkspaceRoleFromGroups(scim.workspaceId, incomingGroups, baseRole)
+      : baseRole;
 
+  const db = getDb();
   let [targetUser] = await db.select().from(user).where(eq(user.email, email)).limit(1);
   if (!targetUser) {
     const newId = crypto.randomUUID();
@@ -132,7 +111,7 @@ export async function POST(req: NextRequest) {
     action: "scim.user_provisioned",
     resourceType: "workspace",
     resourceId: scim.workspaceId,
-    details: { email, role },
+    details: { workspaceId: scim.workspaceId, email, role, groups: incomingGroups },
   });
 
   return NextResponse.json(
@@ -143,6 +122,7 @@ export async function POST(req: NextRequest) {
       displayName: targetUser.name,
       active: !targetUser.banned,
       emails: [{ value: targetUser.email, primary: true }],
+      roles: [{ value: role }],
     },
     { status: 201 }
   );
@@ -156,6 +136,7 @@ export async function PATCH(req: NextRequest) {
     id?: string;
     active?: boolean;
     role?: string;
+    groups?: { value?: string; display?: string }[];
   } | null;
 
   const userId = body?.id?.trim() || req.nextUrl.searchParams.get("id")?.trim() || "";
@@ -168,11 +149,22 @@ export async function PATCH(req: NextRequest) {
     await db
       .delete(workspaceMembers)
       .where(and(eq(workspaceMembers.workspaceId, scim.workspaceId), eq(workspaceMembers.userId, userId)));
-  } else if (body?.role === "admin" || body?.role === "editor" || body?.role === "viewer") {
-    await db
-      .update(workspaceMembers)
-      .set({ role: body.role })
-      .where(and(eq(workspaceMembers.workspaceId, scim.workspaceId), eq(workspaceMembers.userId, userId)));
+  } else {
+    const incomingGroups = Array.isArray(body?.groups)
+      ? body.groups.map((g) => (g.display || g.value || "").trim()).filter(Boolean)
+      : [];
+    const explicitRole = body?.role === "admin" || body?.role === "editor" || body?.role === "viewer" ? body.role : undefined;
+    const nextRole =
+      incomingGroups.length > 0
+        ? await resolveWorkspaceRoleFromGroups(scim.workspaceId, incomingGroups, explicitRole ?? "editor")
+        : explicitRole;
+
+    if (nextRole) {
+      await db
+        .update(workspaceMembers)
+        .set({ role: nextRole })
+        .where(and(eq(workspaceMembers.workspaceId, scim.workspaceId), eq(workspaceMembers.userId, userId)));
+    }
   }
 
   return NextResponse.json({ ok: true, id: userId, active: body?.active !== false });

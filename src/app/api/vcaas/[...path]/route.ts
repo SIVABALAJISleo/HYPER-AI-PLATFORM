@@ -18,7 +18,9 @@ import {
 import { recordAuditLog } from "@/lib/audit";
 import { isBotBlocked, verifyHumanBotId } from "@/lib/bot-protection";
 import { refundCredits, reserveCredits, resolveVcaasCreditCost } from "@/lib/credits";
+import { dispatchByocDeployHook } from "@/lib/enterprise-kms";
 import { shouldUseLocalEngine } from "@/lib/local-ai/providers";
+import { evaluatePublishGovernance, type PublishGovernanceResult } from "@/lib/organizations";
 import { normalizeVcaasError, toErrorEnvelope } from "@/lib/vcaas-errors";
 import { getVcaasApiKey, vcaasRequest, VcaasPathError } from "@/lib/vcaas-server";
 
@@ -80,6 +82,29 @@ async function handleRequest(
       }
     } catch {
       // Non-JSON or empty body
+    }
+  }
+
+  const subPath = targetProjectId ? path.slice(2).join("/") : "";
+  let byocGov: PublishGovernanceResult | null = null;
+  if (req.method === "POST" && targetProjectId && subPath === "deployments/deploy") {
+    byocGov = await evaluatePublishGovernance({
+      projectId: targetProjectId,
+      userId: auth.team.userId,
+      requestType: "byoc-deploy",
+      accountUserId: auth.ctx.accountUserId,
+      ipAddress: auth.team.ipAddress,
+    });
+    if (!byocGov.allowed) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: byocGov.reason || "Customer Cloud (BYOC) deployment blocked pending Organization Action Center approval.",
+          code: "POLICY_APPROVAL_REQUIRED",
+          data: { approvalRequestId: byocGov.approvalRequestId ?? null },
+        },
+        { status: 409 }
+      );
     }
   }
 
@@ -217,6 +242,18 @@ async function handleRequest(
     } else if (req.method !== "GET" && req.method !== "HEAD" && targetProjectId) {
       const sub = path.slice(2).join("/");
       if (sub === "agent/start" || sub === "deployments/deploy" || sub === "secrets" || /^versions\/[^/]+\/recover$/.test(sub)) {
+        if (sub === "deployments/deploy" && byocGov?.byocProfile?.byocRunnerWebhookUrl && auth.team.activeWorkspaceId) {
+          void dispatchByocDeployHook({
+            webhookUrl: byocGov.byocProfile.byocRunnerWebhookUrl,
+            webhookSecretEnc: byocGov.byocProfile.byocWebhookSecretEnc,
+            workspaceId: auth.team.activeWorkspaceId,
+            projectId: targetProjectId,
+            region: byocGov.byocProfile.region,
+            vpcOrVnetId: byocGov.byocProfile.vpcOrVnetId,
+            kmsProvider: byocGov.byocProfile.kmsProvider,
+            kmsKeyDigest: byocGov.byocProfile.kmsKeyDigest,
+          });
+        }
         await recordAuditLog({
           actorUserId: auth.team.userId,
           targetUserId: auth.team.userId,
@@ -224,6 +261,14 @@ async function handleRequest(
           resourceType: "vcaas_project",
           resourceId: targetProjectId,
           ipAddress: auth.team.ipAddress,
+          details: byocGov?.byocProfile
+            ? {
+                workspaceId: auth.team.activeWorkspaceId,
+                byocCloudProvider: byocGov.byocProfile.cloudProvider,
+                byocRegion: byocGov.byocProfile.region,
+                kmsProvider: byocGov.byocProfile.kmsProvider,
+              }
+            : { workspaceId: auth.team.activeWorkspaceId },
         });
       }
     }

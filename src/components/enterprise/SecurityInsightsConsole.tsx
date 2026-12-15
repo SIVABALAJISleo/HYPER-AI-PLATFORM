@@ -20,6 +20,7 @@ import {
 import { toast } from "sonner";
 import { AccountBar } from "@/components/AccountBar";
 import { Logo } from "@/components/brand/Logo";
+import { ByocKmsPanel, OrgActionCenterPanel, SecurityEcosystemPanel } from "@/components/enterprise/EnterpriseInfraPanels";
 import { Button } from "@/components/ui/button";
 
 interface InsightProjectRow {
@@ -66,23 +67,46 @@ interface WorkspaceSecurityInfo {
   internalPublishOnly: boolean;
 }
 
+interface ScimGroupMappingRow {
+  id: string;
+  externalGroupId: string;
+  displayName: string;
+  mappedRole: "admin" | "editor" | "viewer";
+  memberCount: number;
+}
+
 interface SsoSettings {
   workspaceId: string;
   workspaceName: string;
   role: string;
   ssoEnabled: boolean;
+  ssoProtocol: "saml" | "oidc";
   ssoDomain: string;
   ssoEntityId: string;
   ssoSsoUrl: string;
   hasCertificate: boolean;
+  oidcClientId: string;
+  hasOidcSecret: boolean;
+  oidcIssuerUrl: string;
+  oidcAuthUrl: string;
+  oidcTokenUrl: string;
+  oidcUserInfoUrl: string;
+  oidcScopes: string;
   scimEnabled: boolean;
   hasScimToken: boolean;
   internalPublishOnly: boolean;
   securityScanSchedule: "manual" | "weekly" | "monthly";
+  scimGroupMappings?: ScimGroupMappingRow[];
 }
 
+type SecurityTabId = "insights" | "org" | "byoc" | "integrations" | "identity";
+
 export function SecurityInsightsConsole() {
-  const [tab, setTab] = React.useState<"insights" | "identity">("insights");
+  const [tab, setTab] = React.useState<SecurityTabId>(() => {
+    if (typeof window === "undefined") return "insights";
+    const p = new URLSearchParams(window.location.search).get("tab");
+    return p === "org" || p === "byoc" || p === "integrations" || p === "identity" ? p : "insights";
+  });
   const [loading, setLoading] = React.useState(true);
   const [workspace, setWorkspace] = React.useState<WorkspaceSecurityInfo | null>(null);
   const [projects, setProjects] = React.useState<InsightProjectRow[]>([]);
@@ -100,6 +124,9 @@ export function SecurityInsightsConsole() {
   const [savingSso, setSavingSso] = React.useState(false);
   const [revealedScimToken, setRevealedScimToken] = React.useState<string | null>(null);
   const [certDraft, setCertDraft] = React.useState("");
+  const [oidcSecretDraft, setOidcSecretDraft] = React.useState("");
+  const [newScimGroup, setNewScimGroup] = React.useState("");
+  const [newScimRole, setNewScimRole] = React.useState<"admin" | "editor" | "viewer">("admin");
 
   const loadAll = React.useCallback(async () => {
     setLoading(true);
@@ -277,10 +304,18 @@ export function SecurityInsightsConsole() {
         body: JSON.stringify({
           workspaceId: sso.workspaceId,
           ssoEnabled: sso.ssoEnabled,
+          ssoProtocol: sso.ssoProtocol,
           ssoDomain: sso.ssoDomain,
           ssoEntityId: sso.ssoEntityId,
           ssoSsoUrl: sso.ssoSsoUrl,
           ssoCertificatePem: certDraft.trim() || undefined,
+          oidcClientId: sso.oidcClientId,
+          oidcClientSecret: oidcSecretDraft.trim() || undefined,
+          oidcIssuerUrl: sso.oidcIssuerUrl,
+          oidcAuthUrl: sso.oidcAuthUrl,
+          oidcTokenUrl: sso.oidcTokenUrl,
+          oidcUserInfoUrl: sso.oidcUserInfoUrl,
+          oidcScopes: sso.oidcScopes,
           scimEnabled: sso.scimEnabled,
           rotateScimToken,
           internalPublishOnly: sso.internalPublishOnly,
@@ -299,11 +334,45 @@ export function SecurityInsightsConsole() {
         setRevealedScimToken(json.data.generatedScimToken);
       }
       setCertDraft("");
+      setOidcSecretDraft("");
       toast.success("Enterprise identity & publishing policies saved");
       await loadAll();
     } finally {
       setSavingSso(false);
     }
+  };
+
+  const handleAddScimGroup = async () => {
+    if (!sso || !newScimGroup.trim()) return;
+    const res = await fetch("/api/enterprise/sso", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "upsertGroupMapping",
+        workspaceId: sso.workspaceId,
+        displayName: newScimGroup.trim(),
+        mappedRole: newScimRole,
+      }),
+    });
+    if (res.ok) {
+      setNewScimGroup("");
+      toast.success("SCIM group role mapping saved");
+      await loadAll();
+    }
+  };
+
+  const handleDeleteScimGroup = async (mappingId: string) => {
+    if (!sso) return;
+    await fetch("/api/enterprise/sso", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "deleteGroupMapping",
+        workspaceId: sso.workspaceId,
+        mappingId,
+      }),
+    });
+    await loadAll();
   };
 
   return (
@@ -338,25 +407,27 @@ export function SecurityInsightsConsole() {
               Cross-project review priority, scheduled deep &amp; PII scans, org security memory, paid AI penetration testing, SAML SSO, SCIM provisioning, and internal publish gates.
             </p>
           </div>
-          <div className="inline-flex rounded-xl border border-neutral-200 bg-white p-1">
-            <button
-              type="button"
-              onClick={() => setTab("insights")}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                tab === "insights" ? "bg-neutral-900 text-white" : "text-neutral-600 hover:text-neutral-900"
-              }`}
-            >
-              Security Insights
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab("identity")}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                tab === "identity" ? "bg-neutral-900 text-white" : "text-neutral-600 hover:text-neutral-900"
-              }`}
-            >
-              SAML SSO, SCIM &amp; Publish Gates
-            </button>
+          <div className="flex flex-wrap gap-1 rounded-xl border border-neutral-200 bg-white p-1">
+            {(
+              [
+                ["insights", "Security Insights"],
+                ["org", "Org & Action Center"],
+                ["byoc", "Cloud (BYOC) & KMS"],
+                ["integrations", "Aikido & Wiz"],
+                ["identity", "SSO & SCIM"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  tab === id ? "bg-neutral-900 text-white" : "text-neutral-600 hover:text-neutral-900"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -364,6 +435,12 @@ export function SecurityInsightsConsole() {
           <div className="flex items-center justify-center py-20 text-sm text-neutral-500">
             <Loader2 className="mr-2 size-4 animate-spin" /> Loading workspace governance console...
           </div>
+        ) : tab === "org" ? (
+          <OrgActionCenterPanel activeWorkspaceId={workspace?.id} />
+        ) : tab === "byoc" ? (
+          <ByocKmsPanel activeWorkspaceId={workspace?.id} />
+        ) : tab === "integrations" ? (
+          <SecurityEcosystemPanel activeWorkspaceId={workspace?.id} />
         ) : tab === "insights" ? (
           <div className="space-y-6">
             {/* Scheduled Deep Scans + PII Sweep Toolbar */}
@@ -601,17 +678,29 @@ export function SecurityInsightsConsole() {
             </div>
           </div>
         ) : (
-          /* SAML SSO, SCIM & Internal Workspace Publishing Gate */
+          /* SAML 2.0 / OIDC SSO, SCIM Groups & Internal Workspace Publishing Gate */
           <div className="grid gap-6 lg:grid-cols-2">
             <section className="rounded-2xl border border-neutral-200 bg-white p-5 space-y-4">
-              <div className="flex items-center gap-2">
-                <Lock className="size-4 text-violet-600" />
-                <h2 className="text-sm font-semibold">SAML 2.0 Single Sign-On (Enterprise)</h2>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Lock className="size-4 text-violet-600" />
+                  <h2 className="text-sm font-semibold">Enterprise Single Sign-On (SAML 2.0 / OIDC)</h2>
+                </div>
+                {sso && (
+                  <select
+                    value={sso.ssoProtocol || "saml"}
+                    onChange={(e) => setSso({ ...sso, ssoProtocol: e.target.value as "saml" | "oidc" })}
+                    className="h-8 rounded-lg border border-neutral-200 bg-white px-2 text-xs font-medium"
+                  >
+                    <option value="saml">Protocol: SAML 2.0</option>
+                    <option value="oidc">Protocol: OpenID Connect (OIDC PKCE)</option>
+                  </select>
+                )}
               </div>
               {sso ? (
                 <div className="space-y-3 text-xs">
                   <label className="flex items-center justify-between rounded-xl border border-neutral-200 p-3">
-                    <span className="font-medium">Require SAML SSO for corporate domain</span>
+                    <span className="font-medium">Require Enterprise SSO for corporate domain</span>
                     <input
                       type="checkbox"
                       checked={sso.ssoEnabled}
@@ -629,56 +718,113 @@ export function SecurityInsightsConsole() {
                       className="h-9 w-full rounded-lg border border-neutral-200 px-3"
                     />
                   </div>
-                  <div>
-                    <label className="block font-medium text-neutral-700 mb-1">IdP Entity ID / Issuer URI</label>
-                    <input
-                      type="text"
-                      value={sso.ssoEntityId}
-                      onChange={(e) => setSso({ ...sso, ssoEntityId: e.target.value })}
-                      placeholder="https://idp.okta.com/exk..."
-                      className="h-9 w-full rounded-lg border border-neutral-200 px-3"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-neutral-700 mb-1">SAML 2.0 SSO Endpoint URL</label>
-                    <input
-                      type="url"
-                      value={sso.ssoSsoUrl}
-                      onChange={(e) => setSso({ ...sso, ssoSsoUrl: e.target.value })}
-                      placeholder="https://idp.okta.com/app/.../sso/saml"
-                      className="h-9 w-full rounded-lg border border-neutral-200 px-3"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-neutral-700 mb-1">
-                      X.509 IdP Certificate ({sso.hasCertificate ? "Configured — paste to replace" : "Optional PEM"})
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={certDraft}
-                      onChange={(e) => setCertDraft(e.target.value)}
-                      placeholder="-----BEGIN CERTIFICATE-----"
-                      className="w-full rounded-lg border border-neutral-200 p-2 font-mono text-[11px]"
-                    />
-                  </div>
+                  {sso.ssoProtocol === "oidc" ? (
+                    <>
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        <div>
+                          <label className="block font-medium text-neutral-700 mb-1">OIDC Client ID</label>
+                          <input
+                            type="text"
+                            value={sso.oidcClientId}
+                            onChange={(e) => setSso({ ...sso, oidcClientId: e.target.value })}
+                            placeholder="0oa..."
+                            className="h-9 w-full rounded-lg border border-neutral-200 px-3"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-medium text-neutral-700 mb-1">
+                            OIDC Client Secret ({sso.hasOidcSecret ? "Encrypted" : "Optional PKCE"})
+                          </label>
+                          <input
+                            type="password"
+                            value={oidcSecretDraft}
+                            onChange={(e) => setOidcSecretDraft(e.target.value)}
+                            placeholder="••••••••"
+                            className="h-9 w-full rounded-lg border border-neutral-200 px-3"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block font-medium text-neutral-700 mb-1">OIDC Issuer URL (auto-discovers endpoints)</label>
+                        <input
+                          type="url"
+                          value={sso.oidcIssuerUrl}
+                          onChange={(e) => setSso({ ...sso, oidcIssuerUrl: e.target.value })}
+                          placeholder="https://login.microsoftonline.com/<tenant>/v2.0"
+                          className="h-9 w-full rounded-lg border border-neutral-200 px-3"
+                        />
+                      </div>
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        <input
+                          type="url"
+                          value={sso.oidcAuthUrl}
+                          onChange={(e) => setSso({ ...sso, oidcAuthUrl: e.target.value })}
+                          placeholder="Authorization URL override (optional)"
+                          className="h-9 w-full rounded-lg border border-neutral-200 px-3"
+                        />
+                        <input
+                          type="url"
+                          value={sso.oidcTokenUrl}
+                          onChange={(e) => setSso({ ...sso, oidcTokenUrl: e.target.value })}
+                          placeholder="Token URL override (optional)"
+                          className="h-9 w-full rounded-lg border border-neutral-200 px-3"
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div>
+                        <label className="block font-medium text-neutral-700 mb-1">IdP Entity ID / Issuer URI</label>
+                        <input
+                          type="text"
+                          value={sso.ssoEntityId}
+                          onChange={(e) => setSso({ ...sso, ssoEntityId: e.target.value })}
+                          placeholder="https://idp.okta.com/exk..."
+                          className="h-9 w-full rounded-lg border border-neutral-200 px-3"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-medium text-neutral-700 mb-1">SAML 2.0 SSO Endpoint URL</label>
+                        <input
+                          type="url"
+                          value={sso.ssoSsoUrl}
+                          onChange={(e) => setSso({ ...sso, ssoSsoUrl: e.target.value })}
+                          placeholder="https://idp.okta.com/app/.../sso/saml"
+                          className="h-9 w-full rounded-lg border border-neutral-200 px-3"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-medium text-neutral-700 mb-1">
+                          X.509 IdP Certificate ({sso.hasCertificate ? "Configured — paste to replace" : "Recommended PEM for RSA XMLDSig verification"})
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={certDraft}
+                          onChange={(e) => setCertDraft(e.target.value)}
+                          placeholder="-----BEGIN CERTIFICATE-----"
+                          className="w-full rounded-lg border border-neutral-200 p-2 font-mono text-[11px]"
+                        />
+                      </div>
+                    </>
+                  )}
                   <Button type="button" disabled={savingSso} onClick={() => void handleSaveSso(false)}>
-                    {savingSso ? "Saving..." : "Save SAML SSO Settings"}
+                    {savingSso ? "Saving..." : "Save Enterprise SSO Settings"}
                   </Button>
                 </div>
               ) : null}
             </section>
 
             <div className="space-y-6">
-              {/* SCIM 2.0 Provisioning */}
+              {/* SCIM 2.0 Users & Group-to-Role Provisioning */}
               <section className="rounded-2xl border border-neutral-200 bg-white p-5 space-y-4">
                 <div className="flex items-center gap-2">
                   <KeyRound className="size-4 text-blue-600" />
-                  <h2 className="text-sm font-semibold">SCIM 2.0 Directory Sync</h2>
+                  <h2 className="text-sm font-semibold">SCIM 2.0 Directory &amp; Group-to-Role Sync</h2>
                 </div>
                 {sso ? (
                   <div className="space-y-3 text-xs">
                     <label className="flex items-center justify-between rounded-xl border border-neutral-200 p-3">
-                      <span className="font-medium">Enable SCIM 2.0 provisioning endpoint (`/api/scim/v2/Users`)</span>
+                      <span className="font-medium">Enable SCIM 2.0 (`/api/scim/v2/Users` &amp; `/api/scim/v2/Groups`)</span>
                       <input
                         type="checkbox"
                         checked={sso.scimEnabled}
@@ -699,6 +845,45 @@ export function SecurityInsightsConsole() {
                       <Button type="button" variant="outline" disabled={savingSso} onClick={() => void handleSaveSso(true)}>
                         {sso.hasScimToken ? "Rotate SCIM Bearer Token" : "Generate SCIM Bearer Token"}
                       </Button>
+                    </div>
+
+                    <div className="border-t border-neutral-200 pt-3 space-y-2">
+                      <p className="font-semibold text-neutral-800">SCIM Group → Workspace Role Mappings</p>
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          value={newScimGroup}
+                          onChange={(e) => setNewScimGroup(e.target.value)}
+                          placeholder="IdP group name (e.g. Hyper-Admins)"
+                          className="h-8 flex-1 rounded-lg border border-neutral-200 px-2.5"
+                        />
+                        <select
+                          value={newScimRole}
+                          onChange={(e) => setNewScimRole(e.target.value as "admin" | "editor" | "viewer")}
+                          className="h-8 rounded-lg border border-neutral-200 px-2"
+                        >
+                          <option value="admin">admin</option>
+                          <option value="editor">editor</option>
+                          <option value="viewer">viewer</option>
+                        </select>
+                        <Button type="button" size="sm" variant="outline" className="h-8" onClick={() => void handleAddScimGroup()}>
+                          Add
+                        </Button>
+                      </div>
+                      {(sso.scimGroupMappings || []).map((g) => (
+                        <div key={g.id} className="flex items-center justify-between rounded-lg bg-neutral-50 border border-neutral-200 px-2.5 py-1.5">
+                          <span>
+                            <span className="font-mono font-semibold">{g.displayName}</span> →{" "}
+                            <span className="rounded bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-700">
+                              {g.mappedRole}
+                            </span>{" "}
+                            <span className="text-neutral-400">({g.memberCount} synced)</span>
+                          </span>
+                          <button type="button" onClick={() => void handleDeleteScimGroup(g.id)} className="text-neutral-400 hover:text-rose-600">
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 ) : null}

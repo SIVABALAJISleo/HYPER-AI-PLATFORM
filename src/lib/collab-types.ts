@@ -11,6 +11,7 @@ export interface ActiveEditorPresence extends CursorLocation {
   userName: string;
   userRole: string;
   activeTab: string;
+  activeTabId?: string | null;
   cursorColor: string;
   isPrompting: boolean;
   isSelf: boolean;
@@ -21,6 +22,8 @@ export interface RemoteDraftEntry {
   path: string;
   content: string;
   authorUserId: string;
+  authorTabId?: string | null;
   authorName: string;
+  savedRevision?: number;
   updatedAt: number;
 }

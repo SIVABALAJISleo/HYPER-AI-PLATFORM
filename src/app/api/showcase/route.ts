@@ -6,6 +6,7 @@ import { ensureEnterpriseSchema } from "@/db/ensure-enterprise";
 import { user, userProjects, workspaces } from "@/db/schema";
 import { recordAuditLog } from "@/lib/audit";
 import { getAuth } from "@/lib/auth";
+import { evaluatePublishGovernance } from "@/lib/organizations";
 import { getProjectAccess } from "@/lib/workspaces";
 
 export const dynamic = "force-dynamic";
@@ -168,6 +169,31 @@ export async function PATCH(req: NextRequest) {
           code: "FORBIDDEN",
         },
         { status: 403 }
+      );
+    }
+  }
+
+  if (body?.isPublic === true || body?.visibility === "public") {
+    const gov = await evaluatePublishGovernance({
+      projectId,
+      userId: auth.team.userId,
+      requestType: "public-publish",
+      accountUserId: auth.ctx.accountUserId,
+      ipAddress: auth.team.ipAddress,
+    });
+    if (!gov.allowed) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: gov.reason || "Public publishing blocked by Organization policy.",
+          code: "POLICY_APPROVAL_REQUIRED",
+          data: {
+            approvalRequestId: gov.approvalRequestId ?? null,
+            piiCount: gov.piiCount,
+            criticalCount: gov.criticalCount,
+          },
+        },
+        { status: 409 }
       );
     }
   }

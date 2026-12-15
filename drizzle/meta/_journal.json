@@ -29,6 +29,13 @@
       "when": 1797330462573,
       "tag": "0003_common_luckman",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797338227955,
+      "tag": "0004_cool_wallop",
+      "breakpoints": true
     }
   ]
 }

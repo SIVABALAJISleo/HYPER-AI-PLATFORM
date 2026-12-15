@@ -80,10 +80,10 @@ export const verification = pgTable(
   (table) => [index("verification_identifier_idx").on(table.identifier)]
 );
 
-// ── Workspaces, memberships, invites, and multi-tenant project ownership ────
+// ── Organizations, workspaces, memberships, invites, and multi-tenant project ownership ────
 
-export const workspaces = pgTable(
-  "workspaces",
+export const organizations = pgTable(
+  "organizations",
   {
     id: uuid("id").defaultRandom().primaryKey(),
     name: text("name").notNull(),
@@ -91,12 +91,62 @@ export const workspaces = pgTable(
     ownerUserId: text("owner_user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    plan: text("plan").notNull().default("enterprise"),
+    blockPublicPublishOnPii: boolean("block_public_publish_on_pii").notNull().default(true),
+    blockPublicPublishOnCritical: boolean("block_public_publish_on_critical").notNull().default(true),
+    requireApprovalForPublicPublish: boolean("require_approval_for_public_publish").notNull().default(false),
+    requireApprovalForByocDeploy: boolean("require_approval_for_byoc_deploy").notNull().default(false),
+    enforceSsoAcrossOrg: boolean("enforce_sso_across_org").notNull().default(false),
+    defaultDataResidency: text("default_data_residency").notNull().default("global"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("organizations_owner_idx").on(table.ownerUserId)]
+);
+
+export const organizationMembers = pgTable(
+  "organization_members",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    role: text("role").notNull().default("member"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("organization_members_org_user_uidx").on(table.organizationId, table.userId),
+    index("organization_members_user_idx").on(table.userId),
+  ]
+);
+
+export const workspaces = pgTable(
+  "workspaces",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id").references(() => organizations.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    slug: text("slug").notNull().unique(),
+    ownerUserId: text("owner_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
     plan: text("plan").notNull().default("free"),
     ssoEnabled: boolean("sso_enabled").notNull().default(false),
+    ssoProtocol: text("sso_protocol").notNull().default("saml"),
     ssoDomain: text("sso_domain"),
     ssoEntityId: text("sso_entity_id"),
     ssoSsoUrl: text("sso_sso_url"),
     ssoCertificatePem: text("sso_certificate_pem"),
+    oidcClientId: text("oidc_client_id"),
+    oidcClientSecretEnc: text("oidc_client_secret_enc"),
+    oidcIssuerUrl: text("oidc_issuer_url"),
+    oidcAuthUrl: text("oidc_auth_url"),
+    oidcTokenUrl: text("oidc_token_url"),
+    oidcUserInfoUrl: text("oidc_user_info_url"),
+    oidcScopes: text("oidc_scopes").notNull().default("openid profile email groups"),
     scimEnabled: boolean("scim_enabled").notNull().default(false),
     scimTokenHash: text("scim_token_hash"),
     internalPublishOnly: boolean("internal_publish_only").notNull().default(false),
@@ -105,7 +155,10 @@ export const workspaces = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("workspaces_owner_idx").on(table.ownerUserId)]
+  (table) => [
+    index("workspaces_owner_idx").on(table.ownerUserId),
+    index("workspaces_org_idx").on(table.organizationId),
+  ]
 );
 
 export const workspaceMembers = pgTable(
@@ -191,6 +244,7 @@ export const projectPresence = pgTable(
     userName: text("user_name").notNull(),
     userRole: text("user_role").notNull().default("editor"),
     activeTab: text("active_tab").notNull().default("preview"),
+    activeTabId: text("active_tab_id"),
     activeFile: text("active_file"),
     cursorLine: integer("cursor_line"),
     cursorColumn: integer("cursor_column"),
@@ -317,18 +371,178 @@ export const localProjectSnapshots = pgTable("local_project_snapshots", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const enterpriseCloudProfiles = pgTable(
+  "enterprise_cloud_profiles",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    organizationId: uuid("organization_id").references(() => organizations.id, { onDelete: "set null" }),
+    cloudProvider: text("cloud_provider").notNull().default("hyper-managed"),
+    deployMode: text("deploy_mode").notNull().default("managed"),
+    region: text("region").notNull().default("us-east-1"),
+    vpcOrVnetId: text("vpc_or_vnet_id"),
+    subnetIdsJson: jsonb("subnet_ids_json").$type<string[]>().notNull().default([]),
+    cidrAllowlistJson: jsonb("cidr_allowlist_json").$type<string[]>().notNull().default([]),
+    privateEndpointUrl: text("private_endpoint_url"),
+    byocRunnerWebhookUrl: text("byoc_runner_webhook_url"),
+    byocWebhookSecretEnc: text("byoc_webhook_secret_enc"),
+    kmsProvider: text("kms_provider").notNull().default("platform-default"),
+    kmsKeyIdentifier: text("kms_key_identifier"),
+    iamRoleOrTenantId: text("iam_role_or_tenant_id"),
+    kmsKeyStatus: text("kms_key_status").notNull().default("unverified"),
+    kmsKeyDigest: text("kms_key_digest"),
+    envelopeTestOk: boolean("envelope_test_ok").notNull().default(false),
+    lastVerifiedAt: timestamp("last_verified_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("enterprise_cloud_profiles_ws_uidx").on(table.workspaceId)]
+);
+
+export const publishApprovalRequests = pgTable(
+  "publish_approval_requests",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id").references(() => organizations.id, { onDelete: "set null" }),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    vcaasProjectId: text("vcaas_project_id").notNull(),
+    requestedByUserId: text("requested_by_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    requestType: text("request_type").notNull().default("public-publish"),
+    status: text("status").notNull().default("pending"),
+    reason: text("reason").notNull(),
+    findingsCount: integer("findings_count").notNull().default(0),
+    piiCount: integer("pii_count").notNull().default(0),
+    criticalCount: integer("critical_count").notNull().default(0),
+    findingsSnapshotJson: jsonb("findings_snapshot_json").$type<Record<string, unknown>[]>().notNull().default([]),
+    reviewedByUserId: text("reviewed_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    reviewNote: text("review_note"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("publish_approvals_ws_status_idx").on(table.workspaceId, table.status),
+    index("publish_approvals_org_status_idx").on(table.organizationId, table.status),
+    index("publish_approvals_proj_idx").on(table.vcaasProjectId),
+  ]
+);
+
+export const siemStreams = pgTable(
+  "siem_streams",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id").references(() => organizations.id, { onDelete: "cascade" }),
+    workspaceId: uuid("workspace_id").references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    destination: text("destination").notNull().default("aws-s3"),
+    endpointUrl: text("endpoint_url").notNull(),
+    authHeaderEnc: text("auth_header_enc"),
+    signingSecretEnc: text("signing_secret_enc"),
+    format: text("format").notNull().default("ocsf-1.1"),
+    enabled: boolean("enabled").notNull().default(true),
+    eventsDelivered: integer("events_delivered").notNull().default(0),
+    lastDeliveredAt: timestamp("last_delivered_at", { withTimezone: true }),
+    lastStatusCode: integer("last_status_code"),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("siem_streams_org_idx").on(table.organizationId),
+    index("siem_streams_ws_idx").on(table.workspaceId),
+  ]
+);
+
+export const securityIntegrations = pgTable(
+  "security_integrations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    organizationId: uuid("organization_id").references(() => organizations.id, { onDelete: "set null" }),
+    vendor: text("vendor").notNull(),
+    authMode: text("auth_mode").notNull().default("oauth2"),
+    apiEndpoint: text("api_endpoint"),
+    oauthTokenUrl: text("oauth_token_url"),
+    clientId: text("client_id"),
+    secretEnc: text("secret_enc"),
+    externalTenantOrRepoId: text("external_tenant_or_repo_id"),
+    enabled: boolean("enabled").notNull().default(true),
+    lastSyncStatus: text("last_sync_status").notNull().default("never"),
+    lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
+    lastFindingsCount: integer("last_findings_count").notNull().default(0),
+    lastSummaryJson: jsonb("last_summary_json").$type<Record<string, unknown> | null>(),
+    complianceArtifactsJson: jsonb("compliance_artifacts_json").$type<Record<string, unknown> | null>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("security_integrations_ws_vendor_uidx").on(table.workspaceId, table.vendor)]
+);
+
+export const scimGroupRoleMappings = pgTable(
+  "scim_group_role_mappings",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    externalGroupId: text("external_group_id").notNull(),
+    displayName: text("display_name").notNull(),
+    mappedRole: text("mapped_role").notNull().default("editor"),
+    memberUserIdsJson: jsonb("member_user_ids_json").$type<string[]>().notNull().default([]),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("scim_group_role_mappings_ws_ext_uidx").on(table.workspaceId, table.externalGroupId)]
+);
+
+export const projectCollabDrafts = pgTable(
+  "project_collab_drafts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    vcaasProjectId: text("vcaas_project_id").notNull(),
+    path: text("path").notNull(),
+    content: text("content").notNull(),
+    authorUserId: text("author_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    authorTabId: text("author_tab_id"),
+    authorName: text("author_name").notNull(),
+    savedRevision: integer("saved_revision").notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("project_collab_drafts_proj_path_uidx").on(table.vcaasProjectId, table.path),
+    index("project_collab_drafts_proj_idx").on(table.vcaasProjectId),
+  ]
+);
+
 export const schema = {
   user,
   session,
   account,
   verification,
+  organizations,
+  organizationMembers,
   workspaces,
   workspaceMembers,
   workspaceInvites,
   userProjects,
   projects,
   projectPresence,
+  projectCollabDrafts,
   localProjectSnapshots,
+  enterpriseCloudProfiles,
+  publishApprovalRequests,
+  siemStreams,
+  securityIntegrations,
+  scimGroupRoleMappings,
   userQuotas,
   creditLedger,
   auditLogs,

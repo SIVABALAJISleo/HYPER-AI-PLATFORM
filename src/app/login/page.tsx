@@ -162,7 +162,7 @@ function LoginForm() {
           onClick={() => void handleEnterpriseSso()}
         >
           {ssoBusy ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />}
-          Continue with Enterprise SAML SSO
+          Continue with Enterprise SSO (SAML / OIDC)
         </Button>
 
         <div className="pt-1 text-right">

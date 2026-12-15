@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { ExternalLinkIcon, GlobeIcon, LockIcon, PartyPopperIcon, SparklesIcon } from "lucide-react";
+import Link from "next/link";
+import { ExternalLinkIcon, GlobeIcon, LockIcon, PartyPopperIcon, ShieldAlertIcon, SparklesIcon } from "lucide-react";
 import { CopyButton, Modal, StatusPill } from "@/components/primitives";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -59,6 +60,7 @@ export function PublishedModal({
     const [workspaceInternalOnly, setWorkspaceInternalOnly] = React.useState(false);
     const [category, setCategory] = React.useState("SaaS & Dashboards");
     const [savingShowcase, setSavingShowcase] = React.useState(false);
+    const [policyBlockedMsg, setPolicyBlockedMsg] = React.useState<string | null>(null);
 
     React.useEffect(() => {
         if (!open || !projectId) return;
@@ -109,8 +111,9 @@ export function PublishedModal({
                     category: nextCategory,
                 }),
             });
-            const json = (await res.json().catch(() => null)) as { error?: string } | null;
+            const json = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
             if (res.ok) {
+                setPolicyBlockedMsg(null);
                 setIsPublic(effectivePublic);
                 setVisibility(nextVisibility);
                 setCategory(nextCategory);
@@ -122,6 +125,9 @@ export function PublishedModal({
                         : "Visibility settings updated"
                 );
             } else {
+                if (res.status === 409 && json?.code === "POLICY_APPROVAL_REQUIRED") {
+                    setPolicyBlockedMsg(json.error || "Blocked by Organization security policy. Approval queued in Org Action Center.");
+                }
                 toast.error(json?.error || "Could not update publishing settings.");
             }
         } catch {
@@ -227,6 +233,18 @@ export function PublishedModal({
                                 onCheckedChange={(checked) => void updateShowcase(checked, category, "public")}
                             />
                         </div>
+                        {policyBlockedMsg ? (
+                            <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200 space-y-1">
+                                <p className="flex items-start gap-1.5 font-medium">
+                                    <ShieldAlertIcon className="mt-0.5 size-3.5 shrink-0" />
+                                    {policyBlockedMsg}
+                                </p>
+                                <Link href="/security?tab=org" className="inline-block underline font-medium">
+                                    Open Organization Action Center to review &amp; approve →
+                                </Link>
+                            </div>
+                        ) : null}
+
                         {isPublic ? (
                             <div className="flex items-center justify-between gap-2 border-t pt-2.5">
                                 <Label htmlFor="showcase-category" className="text-xs text-muted-foreground">

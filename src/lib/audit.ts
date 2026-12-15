@@ -1,5 +1,6 @@
 import { getDb, isDatabaseConfigured, type AppDb } from "@/db";
 import { auditLogs } from "@/db/schema";
+import { scheduleSiemStreamDispatch } from "@/lib/siem-streamer";
 
 export interface AuditLogInput {
   actorUserId?: string | null;
@@ -45,6 +46,25 @@ export async function recordAuditLog(input: AuditLogInput, tx?: TxLike): Promise
       ipAddress: input.ipAddress ?? null,
       details: input.details ?? null,
     });
+    if (!tx) {
+      const detailsObj = input.details && typeof input.details === "object" ? input.details : null;
+      scheduleSiemStreamDispatch({
+        ...input,
+        workspaceId:
+          typeof detailsObj?.workspaceId === "string"
+            ? detailsObj.workspaceId
+            : input.resourceType === "workspace"
+            ? input.resourceId
+            : null,
+        organizationId:
+          typeof detailsObj?.organizationId === "string"
+            ? detailsObj.organizationId
+            : input.resourceType === "organization"
+            ? input.resourceId
+            : null,
+        timestamp: new Date().toISOString(),
+      });
+    }
   } catch (err) {
     console.error("[audit] Failed to write audit log:", err);
   }

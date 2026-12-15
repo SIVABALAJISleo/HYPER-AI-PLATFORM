@@ -9,7 +9,7 @@
     "start": "next start",
     "build": "next build",
     "test:serve": "TESTING_MODE=true PORT=3000 next start",
-    "test": "node --test scripts/local-ai.test.mjs scripts/security-credits.test.mjs scripts/totalum-limit.test.mjs scripts/phases-parity.test.mjs",
+    "test": "node --test scripts/local-ai.test.mjs scripts/security-credits.test.mjs scripts/totalum-limit.test.mjs scripts/phases-parity.test.mjs scripts/enterprise-infra.test.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",

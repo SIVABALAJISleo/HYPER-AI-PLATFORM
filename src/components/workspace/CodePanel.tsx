@@ -64,6 +64,7 @@ interface CodePanelProps {
   remoteDrafts?: RemoteDraftEntry[];
   onCursorActivity?: (location: CursorLocation) => void;
   onDraftChange?: (path: string, content: string) => void;
+  onFileSaved?: (path: string, content: string) => void;
 }
 
 // ── In-memory byte cache (survives tab switches within the session) ──────────
@@ -479,6 +480,7 @@ export function CodePanel({
   remoteDrafts = [],
   onCursorActivity,
   onDraftChange,
+  onFileSaved,
 }: CodePanelProps) {
 
   const [loading, setLoading] = useState(true);
@@ -603,10 +605,39 @@ export function CodePanel({
     remoteDecorationsRef.current = editor.deltaDecorations(remoteDecorationsRef.current, decorations);
   }, [remoteEditors, selected]);
 
-  // Apply incoming remote collaborator live drafts (server presence + fast same-device BroadcastChannel)
+  // Apply incoming remote collaborator live drafts & cross-tab saves (Postgres presence + BroadcastChannel)
+  const tabIdRef = useRef<string>("");
+  if (!tabIdRef.current && typeof window !== "undefined") {
+    try {
+      const existing = sessionStorage.getItem("hyper:tab-id");
+      if (existing) tabIdRef.current = existing;
+      else {
+        const nextId = `tab-${Math.random().toString(36).slice(2, 10)}`;
+        sessionStorage.setItem("hyper:tab-id", nextId);
+        tabIdRef.current = nextId;
+      }
+    } catch {
+      tabIdRef.current = `tab-${Math.random().toString(36).slice(2, 10)}`;
+    }
+  }
+
   const appliedRemoteRef = useRef<Record<string, number>>({});
+  const appliedSavedRevRef = useRef<Record<string, number>>({});
   useEffect(() => {
     for (const entry of remoteDrafts) {
+      const prevRev = appliedSavedRevRef.current[entry.path] ?? 0;
+      if (entry.savedRevision && entry.savedRevision > prevRev) {
+        appliedSavedRevRef.current[entry.path] = entry.savedRevision;
+        appliedRemoteRef.current[entry.path] = entry.updatedAt;
+        setTextFiles((prev) => ({ ...prev, [entry.path]: entry.content }));
+        setDrafts((prev) => {
+          if (!(entry.path in prev)) return prev;
+          const next = { ...prev };
+          delete next[entry.path];
+          return next;
+        });
+        continue;
+      }
       const prevTs = appliedRemoteRef.current[entry.path] ?? 0;
       if (entry.updatedAt <= prevTs) continue;
       appliedRemoteRef.current[entry.path] = entry.updatedAt;
@@ -617,10 +648,19 @@ export function CodePanel({
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
     const channel = new BroadcastChannel(`hyper-collab:${projectId}`);
-    channel.onmessage = (ev: MessageEvent<{ type?: string; path?: string; content?: string; ts?: number }>) => {
+    channel.onmessage = (ev: MessageEvent<{ type?: string; path?: string; content?: string; ts?: number; tabId?: string }>) => {
+      if (ev.data?.tabId && ev.data.tabId === tabIdRef.current) return;
       if (ev.data?.type === "draft" && ev.data.path && typeof ev.data.content === "string") {
         appliedRemoteRef.current[ev.data.path] = ev.data.ts ?? Date.now();
         setDrafts((prev) => ({ ...prev, [ev.data.path!]: ev.data.content! }));
+      } else if (ev.data?.type === "saved" && ev.data.path && typeof ev.data.content === "string") {
+        appliedRemoteRef.current[ev.data.path] = ev.data.ts ?? Date.now();
+        setTextFiles((prev) => ({ ...prev, [ev.data.path!]: ev.data.content! }));
+        setDrafts((prev) => {
+          const next = { ...prev };
+          delete next[ev.data.path!];
+          return next;
+        });
       }
     };
     return () => channel.close();
@@ -695,6 +735,12 @@ export function CodePanel({
       delete next[selected];
       return next;
     });
+    onFileSaved?.(selected, draft);
+    if (typeof BroadcastChannel !== "undefined") {
+      const bc = new BroadcastChannel(`hyper-collab:${projectId}`);
+      bc.postMessage({ type: "saved", path: selected, content: draft, ts: Date.now(), tabId: tabIdRef.current });
+      bc.close();
+    }
     /**
      * ⚠️ THE TOAST SAYS "SAVED"; THE BAR SAYS "NOT LIVE YET". Both are needed and they are
      * not the same message — a write lands in the sandbox's filesystem, and the running
@@ -705,7 +751,7 @@ export function CodePanel({
     // New engine: a save still committing after ~45 s answers `saved: false`; it lands shortly after.
     if (res.data?.saved === false) toast.info(`Saving ${selected.split("/").pop()}… it is still being committed; reopen the file in a moment to check it.`);
     else toast.success(`Saved ${selected.split("/").pop()}`);
-  }, [selected, saving, drafts, projectId, wake]);
+  }, [selected, saving, drafts, projectId, wake, onFileSaved]);
 
   /**
    * ═══⭐⭐ REBUILD — WHAT MAKES A SAVED FILE ACTUALLY RUN ═══════════════════
@@ -1227,7 +1273,7 @@ export function CodePanel({
                         onDraftChange?.(selected, next);
                         if (typeof BroadcastChannel !== "undefined") {
                           const bc = new BroadcastChannel(`hyper-collab:${projectId}`);
-                          bc.postMessage({ type: "draft", path: selected, content: next, ts: Date.now() });
+                          bc.postMessage({ type: "draft", path: selected, content: next, ts: Date.now(), tabId: tabIdRef.current });
                           bc.close();
                         }
                       }}

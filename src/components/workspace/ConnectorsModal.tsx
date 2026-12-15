@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Check, Cpu, CreditCard, Database, Globe, Mail, Search, Sparkles, TrendingUp, Briefcase, X } from "lucide-react";
+import { Check, Cpu, CreditCard, Globe, Mail, Search, ShieldCheck, Sparkles, TrendingUp, Briefcase, X } from "lucide-react";
 import { STORAGE_PREFIX } from "@/lib/brand";
 
-type ConnectorCategory = "all" | "enabled" | "grow" | "sell" | "communicate" | "work" | "ai";
+type ConnectorCategory = "all" | "enabled" | "security" | "grow" | "sell" | "communicate" | "work" | "ai";
 
 interface ConnectorItem {
   id: string;
@@ -29,6 +30,8 @@ const CONNECTORS: ConnectorItem[] = [
   { id: "ga4", name: "Google Analytics", description: "Track page views, funnel events, and conversions", category: "grow", badge: "SEO", promptSnippet: "Add Google Analytics event tracking and conversion metrics." },
   { id: "posthog", name: "PostHog", description: "Product analytics, feature flags, and session insights", category: "grow", badge: "Data", promptSnippet: "Integrate PostHog product analytics and event tracking." },
   { id: "firecrawl", name: "Firecrawl", description: "Scrape web pages and extract structured markdown", category: "ai", badge: "Web", promptSnippet: "Add web scraping and URL content extraction." },
+  { id: "aikido-ai", name: "Aikido AI", description: "Dynamic penetration testing & automated SOC 2 / ISO 27001 readiness checks", category: "security", badge: "Sec", promptSnippet: "Enforce Aikido AI security headers, CSRF checks, and SOC 2 audit logging across routes." },
+  { id: "wiz-security", name: "Wiz Cloud & Code", description: "SCA/SAST dependency & secret scanning with SARIF compliance exports", category: "security", badge: "Wiz", promptSnippet: "Include hardened dependency lockfiles, strict session checks, and SARIF-clean secret handling." },
 ];
 
 const ENABLED_KEY = `${STORAGE_PREFIX}:enabled-connectors`;
@@ -77,6 +80,7 @@ export function ConnectorsModal({ open, onOpenChange, onUseConnector }: Connecto
   const navItems: { id: ConnectorCategory; label: string; icon: React.ComponentType<{ className?: string }>; count?: number }[] = [
     { id: "all", label: "All connectors", icon: Globe },
     { id: "enabled", label: "Enabled", icon: Check, count: enabledIds.size },
+    { id: "security", label: "Security", icon: ShieldCheck },
     { id: "grow", label: "Grow", icon: TrendingUp },
     { id: "sell", label: "Sell", icon: CreditCard },
     { id: "communicate", label: "Communicate", icon: Mail },
@@ -126,7 +130,7 @@ export function ConnectorsModal({ open, onOpenChange, onUseConnector }: Connecto
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search connectors (e.g. Stripe, Resend, Postgres)..."
+                  placeholder="Search connectors (e.g. Stripe, Wiz, Aikido, Postgres)..."
                   className="bb-hairline h-9 w-full rounded-full bg-surface-base pl-9 pr-8 text-xs text-ink outline-none placeholder:text-ink-4 focus:ring-2 focus:ring-brand/30"
                 />
                 {search && (
@@ -141,7 +145,7 @@ export function ConnectorsModal({ open, onOpenChange, onUseConnector }: Connecto
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5">
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 {filtered.map((c) => {
                   const isEnabled = enabledIds.has(c.id);
@@ -189,6 +193,12 @@ export function ConnectorsModal({ open, onOpenChange, onUseConnector }: Connecto
                     </div>
                   );
                 })}
+              </div>
+              <div className="flex items-center justify-between gap-2 border-t border-hairline pt-3">
+                <span className="text-[11px] text-ink-4">Enterprise OAuth, BYOC KMS &amp; SIEM managed in Security Console</span>
+                <Link href="/security?tab=integrations" onClick={() => onOpenChange(false)} className="text-xs font-medium text-brand hover:underline">
+                  Configure Aikido / Wiz →
+                </Link>
               </div>
             </div>
           </div>
