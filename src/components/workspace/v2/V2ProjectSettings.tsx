@@ -5,6 +5,7 @@ import { BotIcon, GlobeIcon, LoaderIcon, PauseCircleIcon, PlugIcon, Trash2Icon }
 import { ConfirmDialog, StatusPill } from "@/components/primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useT } from "@/i18n";
@@ -170,7 +171,7 @@ function AgentSection({ projectId }: { projectId: string }) {
                 </select>
                 <Input className="sm:col-span-2" placeholder="https://…" value={draft.url} onChange={e => edit({ url: e.target.value })} />
                 <Input placeholder={t("engineV2.agent.mcpHeaderName")} value={draft.headerName} onChange={e => edit({ headerName: e.target.value })} />
-                <Input type="password" placeholder={t("engineV2.agent.mcpHeaderValue")} value={draft.headerValue} onChange={e => edit({ headerValue: e.target.value })} />
+                <PasswordInput placeholder={t("engineV2.agent.mcpHeaderValue")} value={draft.headerValue} onChange={e => edit({ headerValue: e.target.value })} />
             </div>
             <div className="flex items-center justify-end gap-2">
                 {verified ? <StatusPill tone="success">{t("engineV2.agent.verified", { count: verified.length })}</StatusPill> : null}

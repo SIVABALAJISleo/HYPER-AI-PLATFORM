@@ -23,7 +23,7 @@ export const BRAND = {
   metaDescription:
     "HYPER AI PLATFORM — Describe an app, watch the AI build a full-stack Next.js app live, edit it visually, and publish with one click.",
   docsUrl: "/docs",
-  apiKeyUrl: "https://www.totalum.app/api",
+  apiKeyUrl: "/docs",
 } as const;
 
 /** Prefix of every localStorage / sessionStorage key this app writes. */

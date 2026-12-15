@@ -1,32 +1,25 @@
 /**
- * The two limits of the TOTALUM ACCOUNT behind this builder's API key, and the one
- * place that turns a VCaaS refusal into the modal that explains them.
- *
- *   credits  — `INSUFFICIENT_CREDITS` (402) or the credit gate's `VCAAS_INSUFFICIENT_CREDITS` (403)
- *   projects — `MAX_PROJECTS_REACHED` (403) on create, import or duplicate
- *
- * Both are fixed on Totalum, not here, so both modals send the operator to the same page.
+ * Account/workspace credit and project limit helpers.
  * Pure (no React, no fetch) so the client layer and the tests share it.
  */
 import type { VcaasErrorDetails } from "@/lib/vcaas-errors";
 
-export const TOTALUM_UPGRADE_URL = "https://www.totalum.app/whitelabel";
+export const TOTALUM_UPGRADE_URL = "/pricing";
 
-/** Raised on `window` by the VCaaS client; `<TotalumLimitModal>` answers it. */
+/** Raised on `window` by the platform client; `<TotalumLimitModal>` answers it. */
 export const TOTALUM_LIMIT_EVENT = "totalum:account-limit";
 
 export type TotalumLimit =
     | { kind: "credits" }
     | { kind: "projects"; details?: VcaasErrorDetails };
 
-/** Upstream codes that mean the Totalum account itself is out of credits. */
+/** Upstream codes that mean the workspace/engine account is out of credits. */
 const ACCOUNT_CREDITS = new Set(["INSUFFICIENT_CREDITS", "VCAAS_INSUFFICIENT_CREDITS"]);
 
 /**
- * Which Totalum limit a failed `/api/vcaas/*` envelope hit, or null.
- * Only Totalum's own codes count (the proxy copies them into `upstreamCode`): a per-project
- * credit cap (`PROJECT_CREDIT_LIMIT_REACHED`) or an app's own credit gate answering
- * `INSUFFICIENT_CREDITS` without an upstream code is not the Totalum account running out.
+ * Which account limit a failed `/api/vcaas/*` envelope hit, or null.
+ * Only upstream account-level codes count (`upstreamCode`): a per-project credit
+ * cap (`PROJECT_CREDIT_LIMIT_REACHED`) or an app's own credit gate stays inline.
  */
 export function totalumLimitOf(payload: {
     ok?: boolean;
@@ -54,19 +47,19 @@ export function totalumLimitCopy(limit: TotalumLimit): { title: string; descript
         return {
             title: "Project limit reached",
             description:
-                "The Totalum account behind this app builder has reached its plan's project limit. Upgrade the Totalum plan to have more projects.",
+                "Your HYPER AI PLATFORM plan has reached its project limit. Upgrade your HYPER plan to create more projects.",
             usage: projectUsage(limit.details),
         };
     }
     return {
-        title: "Out of Totalum credits",
+        title: "Out of HYPER credits",
         description:
-            "The Totalum account behind this app builder is out of credits. Buy Totalum credits or upgrade the Totalum plan, then try again. Nothing you've built is lost.",
+            "Your HYPER AI PLATFORM credits are exhausted. Buy HYPER credits or upgrade your HYPER plan, then try again. Nothing you've built is lost.",
         usage: null,
     };
 }
 
-/** Tell the modal, if this response hit a Totalum limit. Never changes the response. */
+/** Tell the modal, if this response hit an account limit. Never changes the response. */
 export function signalTotalumLimit(payload: Parameters<typeof totalumLimitOf>[0]): void {
     if (typeof window === "undefined") return;
     const limit = totalumLimitOf(payload);

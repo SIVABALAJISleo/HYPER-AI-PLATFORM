@@ -9,7 +9,7 @@ interface SetupBannersProps {
 }
 
 /**
- * Displays server-side configuration guidance when Totalum / AI provider env vars
+ * Displays server-side configuration guidance when AI provider env vars
  * are not configured yet. Secrets must only ever be added on the server (`.env.local`),
  * never entered or persisted from client browser requests.
  */
@@ -29,9 +29,12 @@ export function SetupBanners({ config }: SetupBannersProps) {
             <span>Server configuration required to generate apps</span>
           </div>
           <p className="text-xs leading-relaxed text-ink-2">
-            Add <code className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[11px]">TOTALUM_VCAAS_API_KEY</code>{" "}
-            to <code className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[11px]">.env.local</code> on the server
-            and restart <code className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[11px]">npm run dev</code>.
+            Add an AI provider key (<code className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[11px]">GEMINI_API_KEY</code>,{" "}
+            <code className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[11px]">OPENAI_API_KEY</code>,{" "}
+            <code className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[11px]">ANTHROPIC_API_KEY</code>, or{" "}
+            <code className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[11px]">GROQ_API_KEY</code>) to{" "}
+            <code className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[11px]">.env.local</code> on the server and restart{" "}
+            <code className="rounded bg-black/5 px-1.5 py-0.5 font-mono text-[11px]">npm run dev</code>.
             For security, API keys are strictly server-side and are never editable from the browser.
           </p>
           <div className="flex flex-wrap items-center gap-3 pt-0.5 text-xs text-ink-3">
@@ -40,12 +43,10 @@ export function SetupBanners({ config }: SetupBannersProps) {
               Server-only credentials
             </span>
             <a
-              href={BRAND.apiKeyUrl}
-              target="_blank"
-              rel="noopener noreferrer"
+              href={BRAND.docsUrl}
               className="font-medium text-ink underline-offset-4 hover:underline"
             >
-              Totalum API docs
+              HYPER API docs
             </a>
           </div>
         </div>

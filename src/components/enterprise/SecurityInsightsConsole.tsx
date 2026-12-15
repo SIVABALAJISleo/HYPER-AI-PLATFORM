@@ -22,6 +22,7 @@ import { AccountBar } from "@/components/AccountBar";
 import { Logo } from "@/components/brand/Logo";
 import { ByocKmsPanel, OrgActionCenterPanel, SecurityEcosystemPanel } from "@/components/enterprise/EnterpriseInfraPanels";
 import { Button } from "@/components/ui/button";
+import { PasswordInput } from "@/components/ui/password-input";
 
 interface InsightProjectRow {
   projectId: string;
@@ -735,12 +736,11 @@ export function SecurityInsightsConsole() {
                           <label className="block font-medium text-neutral-700 mb-1">
                             OIDC Client Secret ({sso.hasOidcSecret ? "Encrypted" : "Optional PKCE"})
                           </label>
-                          <input
-                            type="password"
+                          <PasswordInput
                             value={oidcSecretDraft}
                             onChange={(e) => setOidcSecretDraft(e.target.value)}
                             placeholder="••••••••"
-                            className="h-9 w-full rounded-lg border border-neutral-200 px-3"
+                            className="h-9 w-full rounded-lg border-neutral-200 px-3 text-xs shadow-none"
                           />
                         </div>
                       </div>

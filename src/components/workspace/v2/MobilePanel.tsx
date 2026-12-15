@@ -5,6 +5,7 @@ import { AppleIcon, DownloadIcon, ExternalLinkIcon, LoaderIcon, LockIcon, PlayIc
 import { ConfirmDialog, EmptyState, Modal, SpinnerBlock, StatusPill } from "@/components/primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useLocale, useT } from "@/i18n";
@@ -388,7 +389,7 @@ function OwnBuildKeyOffer({ projectId, own, onChanged }: { projectId: string; ow
                     </ol>
                     <label className="block space-y-1 text-xs">
                         <span className="font-medium">{t("engineV2.mobile.byokTokenLabel")}</span>
-                        <Input className="font-mono" type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} />
+                        <PasswordInput className="font-mono" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} />
                     </label>
                     <p className="text-muted-foreground flex items-center gap-1 text-xs">
                         <LockIcon className="size-3" aria-hidden />

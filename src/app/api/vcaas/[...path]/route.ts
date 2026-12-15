@@ -185,9 +185,9 @@ async function handleRequest(
         typeof json.error === "string" ? json.error : typeof json.message === "string" ? json.message : "";
       const message = keyRefused
         ? getVcaasApiKey()
-          ? "Your Totalum API key is invalid or revoked — check TOTALUM_VCAAS_API_KEY in your .env and restart the app."
-          : "No Totalum API key is set — add TOTALUM_VCAAS_API_KEY to your .env and restart the app."
-        : upstreamMessage || `The Totalum API answered ${response.status}.`;
+          ? "Configured backend API key is invalid or revoked — check your server environment variables and restart the app."
+          : "No backend API key is set — configure GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, or TOTALUM_VCAAS_API_KEY in server environment variables."
+        : upstreamMessage || `The HYPER builder engine answered ${response.status}.`;
       const normalized = normalizeVcaasError(
         { errorCode: keyRefused ? "INVALID_API_KEY" : undefined, errorMessage: message },
         response.status

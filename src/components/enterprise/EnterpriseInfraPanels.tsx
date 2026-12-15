@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { PasswordInput } from "@/components/ui/password-input";
 
 interface OrgSummary {
   id: string;
@@ -486,20 +487,22 @@ export function OrgActionCenterPanel({ activeWorkspaceId }: { activeWorkspaceId?
           <Button type="submit" className="h-9 gap-1.5 sm:col-span-1">
             <Plus className="size-3.5" /> Add Stream
           </Button>
-          <input
-            type="password"
-            value={siemAuth}
-            onChange={(e) => setSiemAuth(e.target.value)}
-            placeholder="Optional Bearer Auth Header"
-            className="h-9 rounded-lg border border-neutral-200 px-2.5 sm:col-span-3"
-          />
-          <input
-            type="password"
-            value={siemSecret}
-            onChange={(e) => setSiemSecret(e.target.value)}
-            placeholder="Optional HMAC-SHA256 Signing Secret"
-            className="h-9 rounded-lg border border-neutral-200 px-2.5 sm:col-span-3"
-          />
+          <div className="sm:col-span-3">
+            <PasswordInput
+              value={siemAuth}
+              onChange={(e) => setSiemAuth(e.target.value)}
+              placeholder="Optional Bearer Auth Header"
+              className="h-9 rounded-lg border-neutral-200 px-2.5 text-xs shadow-none"
+            />
+          </div>
+          <div className="sm:col-span-3">
+            <PasswordInput
+              value={siemSecret}
+              onChange={(e) => setSiemSecret(e.target.value)}
+              placeholder="Optional HMAC-SHA256 Signing Secret"
+              className="h-9 rounded-lg border-neutral-200 px-2.5 text-xs shadow-none"
+            />
+          </div>
         </form>
 
         <div className="space-y-2">
@@ -779,12 +782,11 @@ export function ByocKmsPanel({ activeWorkspaceId }: { activeWorkspaceId?: string
         </div>
         <div>
           <label className="block font-medium text-neutral-700 mb-1">Runner Webhook Signing Secret</label>
-          <input
-            type="password"
+          <PasswordInput
             value={byocWebhookSecret}
             onChange={(e) => setByocWebhookSecret(e.target.value)}
             placeholder="Leave blank to keep existing secret"
-            className="h-9 w-full rounded-lg border border-neutral-200 px-2.5"
+            className="h-9 w-full rounded-lg border-neutral-200 px-2.5 text-xs shadow-none"
           />
         </div>
       </section>
@@ -1031,12 +1033,11 @@ export function SecurityEcosystemPanel({ activeWorkspaceId }: { activeWorkspaceI
                 placeholder={existing?.clientId || "OAuth Client ID (optional for built-in scan)"}
                 className="h-9 rounded-lg border border-neutral-200 px-2.5"
               />
-              <input
-                type="password"
+              <PasswordInput
                 value={draft.clientSecret}
                 onChange={(e) => setDrafts((p) => ({ ...p, [cfg.id]: { ...p[cfg.id], clientSecret: e.target.value } }))}
                 placeholder={existing?.hasSecret ? "•••••••• (stored encrypted)" : "OAuth Client Secret / API Token"}
-                className="h-9 rounded-lg border border-neutral-200 px-2.5"
+                className="h-9 rounded-lg border-neutral-200 px-2.5 text-xs shadow-none"
               />
               <input
                 type="url"
