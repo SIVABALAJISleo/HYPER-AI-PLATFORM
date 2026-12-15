@@ -1,3 +1,4 @@
+import { hydrateLocalProjectFromDb, syncLocalProjectToDb } from "@/lib/local-ai/pg-sync";
 import { shouldUseLocalEngine } from "@/lib/local-ai/providers";
 import { handleLocalVcaasRequest } from "@/lib/local-ai/router";
 import { saveUploadedFile } from "@/lib/local-ai/store";
@@ -168,6 +169,7 @@ export async function vcaasUploadRequest(
       );
     }
     const projectId = decodeURIComponent(match[1]);
+    await hydrateLocalProjectFromDb(projectId, "dev");
     const file = formData.get("file");
     if (!file || typeof (file as Blob).arrayBuffer !== "function") {
       return new Response(
@@ -178,6 +180,7 @@ export async function vcaasUploadRequest(
     const blob = file as File;
     const buffer = Buffer.from(await blob.arrayBuffer());
     const { fileNameId } = saveUploadedFile(projectId, blob.name || "upload", buffer);
+    await syncLocalProjectToDb(projectId, "dev");
     const base = (origin || `http://localhost:${process.env.PORT || "3000"}`).replace(/\/+$/, "");
     const url = `${base}/api/local-preview/${encodeURIComponent(projectId)}/__uploads/${encodeURIComponent(fileNameId)}`;
     return new Response(

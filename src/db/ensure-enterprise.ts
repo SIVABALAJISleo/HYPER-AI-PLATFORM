@@ -95,6 +95,12 @@ export async function ensureEnterpriseSchema(): Promise<void> {
       CREATE INDEX IF NOT EXISTS security_sweeps_ws_created_idx ON security_sweeps(workspace_id, created_at);
       CREATE INDEX IF NOT EXISTS security_sweeps_proj_created_idx ON security_sweeps(vcaas_project_id, created_at);
     `);
+    await db.execute(sql`
+      ALTER TABLE local_project_snapshots
+        ADD COLUMN IF NOT EXISTS meta_json jsonb,
+        ADD COLUMN IF NOT EXISTS versions_json jsonb,
+        ADD COLUMN IF NOT EXISTS uploads_json jsonb;
+    `);
     g[GLOBAL_ENSURED_KEY] = true;
   })()
     .catch((err) => {

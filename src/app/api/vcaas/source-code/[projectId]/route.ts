@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { hydrateLocalProjectFromDb } from "@/lib/local-ai/pg-sync";
 import { shouldUseLocalEngine } from "@/lib/local-ai/providers";
 import { buildSourceArchiveZip } from "@/lib/local-ai/store";
 import { publicUrlRejectionReason } from "@/lib/safe-url";
@@ -44,6 +45,7 @@ export async function GET(
   const runExport = async (): Promise<NextResponse> => {
   try {
     if (shouldUseLocalEngine()) {
+      await hydrateLocalProjectFromDb(projectId, "dev");
       const archive = buildSourceArchiveZip(projectId);
       if (!archive) {
         return NextResponse.json({ ok: false, error: "Project not found" }, { status: 404 });

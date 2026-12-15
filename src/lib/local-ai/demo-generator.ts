@@ -18,7 +18,7 @@ function detectTemplateKind(prompt: string): "kanban" | "store" | "booking" | "b
   const p = prompt.toLowerCase();
   if (/\b(kanban|crm|pipeline|deals|board)\b/.test(p)) return "kanban";
   if (/\b(store|shop|cart|checkout|ecommerce|product)\b/.test(p)) return "store";
-  if (/\b(book|booking|appointment|clinic|calendar|slot)\b/.test(p)) return "booking";
+  if (/\b(hotel|resort|room|suite|stay|book|booking|appointment|clinic|calendar|slot)\b/.test(p)) return "booking";
   if (/\b(blog|markdown|article|author|post)\b/.test(p)) return "blog";
   if (/\b(dashboard|saas|analytics|metrics|table)\b/.test(p)) return "dashboard";
   return "landing";

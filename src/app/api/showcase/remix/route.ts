@@ -253,7 +253,7 @@ export async function POST(req: NextRequest) {
         description: template.subtitle,
       });
 
-      const runRes = startLocalAgentRun({
+      const runRes = await startLocalAgentRun({
         projectId: meta.projectId,
         prompt: template.prompt,
         mode: "build",

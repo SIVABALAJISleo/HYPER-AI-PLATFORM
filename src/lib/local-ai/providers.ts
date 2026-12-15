@@ -664,6 +664,10 @@ export async function generateAppFiles(params: GenerateAppParams): Promise<Gener
       throw new DOMException("Aborted", "AbortError");
     }
     try {
+      const timeoutSig = AbortSignal.timeout(25_000);
+      const attemptSignal = params.abortSignal
+        ? AbortSignal.any([params.abortSignal, timeoutSig])
+        : timeoutSig;
       const rawText = await callProviderWithKey(
         attempt.provider,
         attempt.apiKey,
@@ -671,7 +675,7 @@ export async function generateAppFiles(params: GenerateAppParams): Promise<Gener
         systemPrompt,
         userPrompt,
         attachments,
-        params.abortSignal
+        attemptSignal
       );
       return parseAiJsonResponse(rawText, allowEmpty);
     } catch (err) {

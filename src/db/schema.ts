@@ -311,6 +311,9 @@ export const localProjectSnapshots = pgTable("local_project_snapshots", {
   projectId: text("project_id").primaryKey(),
   filesJson: jsonb("files_json").$type<Record<string, string>>().notNull().default({}),
   liveFilesJson: jsonb("live_files_json").$type<Record<string, string> | null>(),
+  metaJson: jsonb("meta_json").$type<Record<string, unknown> | null>(),
+  versionsJson: jsonb("versions_json").$type<Record<string, Record<string, string>> | null>(),
+  uploadsJson: jsonb("uploads_json").$type<Record<string, { mimeType: string; dataBase64: string }> | null>(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

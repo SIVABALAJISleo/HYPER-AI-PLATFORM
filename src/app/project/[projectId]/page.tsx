@@ -548,7 +548,7 @@ export default function WorkspacePage() {
         if (proj && mountedRef.current) setPreviewKey((k) => k + 1); return;
       }
     }
-    pollingRef.current = setTimeout(pollAgentOnce, 10000);
+    pollingRef.current = setTimeout(pollAgentOnce, 3000);
   }
   /**
    * ⚠️ A PUBLISH TAKES THE DEV PREVIEW DOWN: the backend stops `npm start` for the

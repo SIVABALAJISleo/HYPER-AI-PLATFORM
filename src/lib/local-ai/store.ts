@@ -129,6 +129,29 @@ export function ensureProjectsRoot(): void {
   fs.mkdirSync(PROJECTS_ROOT, { recursive: true });
 }
 
+function syncStampPath(projectId: string): string {
+  return path.join(projectDir(projectId), ".db_synced_at");
+}
+
+export function getProjectSyncStamp(projectId: string): string | null {
+  try {
+    const p = syncStampPath(projectId);
+    if (!fs.existsSync(p)) return null;
+    return fs.readFileSync(p, "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+export function setProjectSyncStamp(projectId: string, isoStamp: string): void {
+  try {
+    fs.mkdirSync(projectDir(projectId), { recursive: true });
+    fs.writeFileSync(syncStampPath(projectId), isoStamp, "utf8");
+  } catch {
+    // ignore
+  }
+}
+
 export function readProjectMeta(projectId: string): LocalProjectMeta | null {
   if (!isValidLocalProjectId(projectId)) return null;
   const p = metaPath(projectId);
@@ -285,15 +308,15 @@ export function toProjectDetail(meta: LocalProjectMeta, origin?: string): VcaasP
     secrets: meta.secrets.map(({ _id, secretName, environment }) => ({ _id, secretName, environment })),
     customDomain: null,
     developmentUrlFieldToUse: "temporalDevelopmentProjectUrl",
-    temporalDevelopmentProjectUrl: previewUrl,
+    temporalDevelopmentProjectUrl: hasFiles ? previewUrl : null,
     productionProjectUrl: liveUrl,
     totalCreditsSpent: 0,
     engineVersion: "v2",
     engineState: "ready",
     preview: {
-      url: previewUrl,
-      temporalLinkUrl: previewUrl,
-      deployState: hasFiles ? "idle" : "building",
+      url: hasFiles ? previewUrl : undefined,
+      temporalLinkUrl: hasFiles ? previewUrl : undefined,
+      deployState: hasFiles ? "idle" : meta.agentProcessStatus === "init" ? "building" : "idle",
     },
     lifecycle: { state: "active", pausedAt: null, resumable: false },
     state: "active",
@@ -325,6 +348,140 @@ function listFilePaths(root: string): string[] {
   }
   walk(root, "");
   return results;
+}
+
+export function readAllLiveFiles(projectId: string): Record<string, string> {
+  const root = publishedDir(projectId);
+  const out: Record<string, string> = {};
+  for (const rel of listFilePaths(root)) {
+    const buf = fs.readFileSync(path.join(root, rel));
+    if (!buf.subarray(0, 8192).includes(0)) {
+      out[rel] = buf.toString("utf8");
+    }
+  }
+  return out;
+}
+
+export function readAllVersionSnapshots(projectId: string, maxVersions = 12): Record<string, Record<string, string>> {
+  const meta = readProjectMeta(projectId);
+  const out: Record<string, Record<string, string>> = {};
+  const ids = (meta?.versions || []).slice(0, maxVersions).map((v) => v._id);
+  for (const id of ids) {
+    const snapDir = path.join(versionsDir(projectId), id);
+    if (!fs.existsSync(snapDir)) continue;
+    const files: Record<string, string> = {};
+    for (const rel of listFilePaths(snapDir)) {
+      const buf = fs.readFileSync(path.join(snapDir, rel));
+      if (!buf.subarray(0, 8192).includes(0)) {
+        files[rel] = buf.toString("utf8");
+      }
+    }
+    out[id] = files;
+  }
+  return out;
+}
+
+export function readAllUploads(projectId: string): Record<string, { mimeType: string; dataBase64: string }> {
+  const dir = uploadsDir(projectId);
+  const out: Record<string, { mimeType: string; dataBase64: string }> = {};
+  if (!fs.existsSync(dir)) return out;
+  let totalBytes = 0;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const full = path.join(dir, entry.name);
+    const stat = fs.statSync(full);
+    if (stat.size > 1_500_000 || totalBytes + stat.size > 6_000_000) continue;
+    totalBytes += stat.size;
+    out[entry.name] = {
+      mimeType: mimeTypeForPath(entry.name),
+      dataBase64: fs.readFileSync(full).toString("base64"),
+    };
+  }
+  return out;
+}
+
+export function materializeSnapshotToDisk(
+  projectId: string,
+  snapshot: {
+    metaJson?: Record<string, unknown> | null;
+    filesJson?: Record<string, string> | null;
+    liveFilesJson?: Record<string, string> | null;
+    versionsJson?: Record<string, Record<string, string>> | null;
+    uploadsJson?: Record<string, { mimeType: string; dataBase64: string }> | null;
+    updatedAtIso: string;
+  }
+): void {
+  const rootDir = projectDir(projectId);
+  fs.mkdirSync(rootDir, { recursive: true });
+  fs.mkdirSync(filesDir(projectId), { recursive: true });
+  fs.mkdirSync(versionsDir(projectId), { recursive: true });
+  fs.mkdirSync(uploadsDir(projectId), { recursive: true });
+
+  if (snapshot.metaJson && typeof snapshot.metaJson === "object") {
+    writeProjectMeta(snapshot.metaJson as unknown as LocalProjectMeta);
+  }
+
+  if (snapshot.filesJson && typeof snapshot.filesJson === "object") {
+    const root = filesDir(projectId);
+    const wanted = new Set<string>();
+    for (const [relPath, content] of Object.entries(snapshot.filesJson)) {
+      const safe = sanitizeGeneratedPath(relPath);
+      if (!safe || typeof content !== "string") continue;
+      wanted.add(safe);
+      const full = path.join(root, safe);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, content, "utf8");
+    }
+    for (const existingRel of listFilePaths(root)) {
+      if (!wanted.has(existingRel)) {
+        fs.rmSync(path.join(root, existingRel), { force: true });
+      }
+    }
+  }
+
+  if (snapshot.liveFilesJson && typeof snapshot.liveFilesJson === "object" && Object.keys(snapshot.liveFilesJson).length > 0) {
+    const pub = publishedDir(projectId);
+    fs.rmSync(pub, { recursive: true, force: true });
+    fs.mkdirSync(pub, { recursive: true });
+    for (const [relPath, content] of Object.entries(snapshot.liveFilesJson)) {
+      const safe = sanitizeGeneratedPath(relPath);
+      if (!safe || typeof content !== "string") continue;
+      const full = path.join(pub, safe);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, content, "utf8");
+    }
+  }
+
+  if (snapshot.versionsJson && typeof snapshot.versionsJson === "object") {
+    for (const [verId, verFiles] of Object.entries(snapshot.versionsJson)) {
+      const safeVer = path.basename(verId);
+      if (!safeVer || !verFiles || typeof verFiles !== "object") continue;
+      const snapDir = path.join(versionsDir(projectId), safeVer);
+      if (fs.existsSync(snapDir)) continue;
+      fs.mkdirSync(snapDir, { recursive: true });
+      for (const [relPath, content] of Object.entries(verFiles)) {
+        const safe = sanitizeGeneratedPath(relPath);
+        if (!safe || typeof content !== "string") continue;
+        const full = path.join(snapDir, safe);
+        fs.mkdirSync(path.dirname(full), { recursive: true });
+        fs.writeFileSync(full, content, "utf8");
+      }
+    }
+  }
+
+  if (snapshot.uploadsJson && typeof snapshot.uploadsJson === "object") {
+    const upDir = uploadsDir(projectId);
+    for (const [fileNameId, rec] of Object.entries(snapshot.uploadsJson)) {
+      const safe = path.basename(fileNameId);
+      if (!safe || !rec?.dataBase64) continue;
+      const full = path.join(upDir, safe);
+      if (!fs.existsSync(full)) {
+        fs.writeFileSync(full, Buffer.from(rec.dataBase64, "base64"));
+      }
+    }
+  }
+
+  setProjectSyncStamp(projectId, snapshot.updatedAtIso);
 }
 
 export function readAllProjectFiles(projectId: string): Record<string, string> {

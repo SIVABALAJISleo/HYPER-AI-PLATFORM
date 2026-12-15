@@ -1,5 +1,11 @@
 import crypto from "node:crypto";
 import { isLocalRunActive, startLocalAgentRun, stopLocalAgentRun } from "@/lib/local-ai/engine";
+import {
+  deleteLocalProjectFromDb,
+  hydrateLocalProjectFromDb,
+  listLocalProjectsWithDb,
+  syncLocalProjectToDb,
+} from "@/lib/local-ai/pg-sync";
 import { resolveLocalProviderAndModel } from "@/lib/local-ai/providers";
 import {
   appendProjectLog,
@@ -9,7 +15,6 @@ import {
   getProjectFileTree,
   getVersionDiffText,
   isValidLocalProjectId,
-  listLocalProjects,
   publishLocalProject,
   readProjectMeta,
   restoreProjectVersion,
@@ -44,19 +49,33 @@ function parseJsonBody(options: RequestInit): Record<string, unknown> {
   }
 }
 
-function loadProjectRecovered(projectId: string): LocalProjectMeta | null {
-  const meta = readProjectMeta(projectId);
+async function loadProjectRecovered(projectId: string): Promise<LocalProjectMeta | null> {
+  const meta = (await hydrateLocalProjectFromDb(projectId, "dev")) ?? readProjectMeta(projectId);
   if (!meta) return null;
   if (meta.agentProcessStatus === "init" && !isLocalRunActive(projectId)) {
     const startedMs = meta.currentRun?.startedAt ? Date.parse(meta.currentRun.startedAt) : 0;
-    if (!startedMs || Date.now() - startedMs > 5000) {
+    // Across serverless containers another Lambda may run executeRun via waitUntil up to 3 minutes;
+    // only mark as orphaned/stale once 180 seconds have elapsed without completion.
+    if (!startedMs || Date.now() - startedMs > 180_000) {
+      const finishedAt = new Date().toISOString();
       meta.agentProcessStatus = "done";
       if (meta.currentRun && meta.currentRun.state === "running") {
         meta.currentRun.state = "failed";
         meta.currentRun.stage = "failed";
-        meta.currentRun.finishedAt = new Date().toISOString();
+        meta.currentRun.failure = "RUN_INTERRUPTED";
+        meta.currentRun.finishedAt = finishedAt;
       }
+      const timeoutMsg = {
+        id: `msg_${crypto.randomBytes(6).toString("hex")}`,
+        author: "agent" as const,
+        message: "The build timed out on the serverless worker. Click retry or send another message to resume.",
+        messageType: "error" as const,
+        createdAt: finishedAt,
+      };
+      meta.conversation.push(timeoutMsg);
+      meta.realtimeConversation = [timeoutMsg];
       writeProjectMeta(meta);
+      await syncLocalProjectToDb(projectId, "dev");
     }
   }
   return meta;
@@ -100,7 +119,7 @@ export async function handleLocalVcaasRequest(
 
   // ── Projects Collection ──
   if (pathname === "/projects" && method === "GET") {
-    let items = listLocalProjects();
+    let items = await listLocalProjectsWithDb();
     const search = (query.get("search") || "").trim().toLowerCase();
     if (search) {
       items = items.filter(
@@ -139,6 +158,7 @@ export async function handleLocalVcaasRequest(
     if (!isValidLocalProjectId(rawId)) {
       return errJson("INVALID_PROJECT_NAME", "Project name must use lowercase letters, numbers, and hyphens (3-35 chars).", 400);
     }
+    await hydrateLocalProjectFromDb(rawId, "dev");
 
     const { meta, requestedProjectId } = createLocalProject({
       projectId: rawId,
@@ -146,6 +166,7 @@ export async function handleLocalVcaasRequest(
       description: typeof body.description === "string" ? body.description : "",
       groupId: typeof body.groupId === "string" ? body.groupId : undefined,
     });
+    await syncLocalProjectToDb(meta.projectId, "dev");
 
     return okJson({
       ...toProjectDetail(meta, origin),
@@ -179,6 +200,8 @@ export async function handleLocalVcaasRequest(
       ? (body.secrets as { secretName: string; secretValue: string; environment?: string }[])
       : undefined;
 
+    await hydrateLocalProjectFromDb(rawId, "dev");
+
     const { meta, requestedProjectId } = createLocalProject({
       projectId: rawId,
       label: typeof body.label === "string" ? body.label : undefined,
@@ -187,7 +210,7 @@ export async function handleLocalVcaasRequest(
       secrets,
     });
 
-    const runResult = startLocalAgentRun({
+    const runResult = await startLocalAgentRun({
       projectId: meta.projectId,
       prompt,
       aiProvider: resolved.provider,
@@ -198,7 +221,7 @@ export async function handleLocalVcaasRequest(
       return errJson(runResult.errorCode, runResult.errorMessage, runResult.status);
     }
 
-    const refreshed = loadProjectRecovered(meta.projectId) || meta;
+    const refreshed = (await loadProjectRecovered(meta.projectId)) || meta;
     return okJson({
       projectId: refreshed.projectId,
       ...(requestedProjectId ? { requestedProjectId } : {}),
@@ -230,7 +253,7 @@ export async function handleLocalVcaasRequest(
 
   const projectId = decodeURIComponent(segments[1]);
   const sub = segments.slice(2);
-  const meta = loadProjectRecovered(projectId);
+  const meta = await loadProjectRecovered(projectId);
   if (!meta) {
     return errJson("PROJECT_NOT_FOUND", `Project "${projectId}" not found.`, 404);
   }
@@ -245,11 +268,13 @@ export async function handleLocalVcaasRequest(
       if ("groupId" in body) meta.groupId = typeof body.groupId === "string" ? body.groupId : undefined;
       meta.lastModifiedAt = new Date().toISOString();
       writeProjectMeta(meta);
+      await syncLocalProjectToDb(projectId, "dev");
       return okJson(toProjectDetail(meta, origin));
     }
     if (method === "DELETE") {
-      stopLocalAgentRun(projectId);
+      await stopLocalAgentRun(projectId);
       deleteLocalProject(projectId);
+      await deleteLocalProjectFromDb(projectId);
       return okJson({ deleted: true });
     }
   }
@@ -267,7 +292,7 @@ export async function handleLocalVcaasRequest(
     const aiModel = typeof body.aiModel === "string" ? body.aiModel : undefined;
     const mode = body.mode === "plan" || body.mode === "chat" ? body.mode : "build";
 
-    const res = startLocalAgentRun({ projectId, prompt, inputFiles, aiProvider, aiModel, mode });
+    const res = await startLocalAgentRun({ projectId, prompt, inputFiles, aiProvider, aiModel, mode });
     if ("errorCode" in res) return errJson(res.errorCode, res.errorMessage, res.status);
 
     return okJson({
@@ -316,13 +341,14 @@ export async function handleLocalVcaasRequest(
   }
 
   if (subPath === "agent/stop" && method === "POST") {
-    stopLocalAgentRun(projectId);
+    await stopLocalAgentRun(projectId);
     return okJson({ stopped: true });
   }
 
   if (subPath === "agent/clear-context" && method === "POST") {
     meta.contextClearPending = true;
     writeProjectMeta(meta);
+    await syncLocalProjectToDb(projectId, "dev");
     return okJson({ message: "Agent context will reset on the next prompt." });
   }
 
@@ -361,6 +387,7 @@ export async function handleLocalVcaasRequest(
     const buf = Buffer.from(content, encoding);
     const result = writeSingleProjectFile(projectId, filePath, buf);
     appendProjectLog(projectId, `Saved file ${result.path} (${result.bytesWritten} bytes).`);
+    await syncLocalProjectToDb(projectId, "dev");
     return okJson(result);
   }
 
@@ -370,6 +397,7 @@ export async function handleLocalVcaasRequest(
     meta.lastModifiedAt = now;
     writeProjectMeta(meta);
     appendProjectLog(projectId, "Local preview refreshed.");
+    await syncLocalProjectToDb(projectId, "dev");
     return okJson({ status: "success", startedAt: now });
   }
 
@@ -390,6 +418,7 @@ export async function handleLocalVcaasRequest(
     try {
       const restored = restoreProjectVersion(projectId, versionId);
       appendProjectLog(projectId, `Restored version ${versionId} -> ${restored._id}.`);
+      await syncLocalProjectToDb(projectId, "dev");
       return okJson({ status: "success", version: restored });
     } catch (e) {
       return errJson("VERSION_NOT_FOUND", e instanceof Error ? e.message : "Could not restore version", 404);
@@ -405,6 +434,7 @@ export async function handleLocalVcaasRequest(
   // ── Deployments ──
   if (subPath === "deployments/deploy" && method === "POST") {
     const dep = publishLocalProject(projectId);
+    await syncLocalProjectToDb(projectId, "live");
     return okJson({
       projectId,
       status: dep.status,
@@ -456,6 +486,7 @@ export async function handleLocalVcaasRequest(
     if (existingIdx >= 0) meta.secrets[existingIdx] = record;
     else meta.secrets.push(record);
     writeProjectMeta(meta);
+    await syncLocalProjectToDb(projectId, "dev");
     return okJson({ _id: record._id, secretName: record.secretName, environment: record.environment });
   }
 
@@ -463,6 +494,7 @@ export async function handleLocalVcaasRequest(
     const secretId = decodeURIComponent(sub[1]);
     meta.secrets = meta.secrets.filter((s) => s._id !== secretId);
     writeProjectMeta(meta);
+    await syncLocalProjectToDb(projectId, "dev");
     return okJson({ deleted: true });
   }
 

@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { waitUntil } from "@vercel/functions";
 import { DEMO_PROVIDER_INFO, LOCAL_PROVIDER_MODELS, type LocalAiProviderId } from "@/lib/ai-provider-types";
 
 function labelForProvider(provider: LocalAiProviderId): string {
@@ -9,7 +10,7 @@ import {
   resolveLocalProviderAndModel,
   type LocalAttachmentPayload,
 } from "@/lib/local-ai/providers";
-import { syncLocalProjectToDb } from "@/lib/local-ai/pg-sync";
+import { hydrateLocalProjectFromDb, syncLocalProjectToDb } from "@/lib/local-ai/pg-sync";
 import {
   appendProjectLog,
   applyGeneratedChanges,
@@ -36,7 +37,7 @@ export function isLocalRunActive(projectId: string): boolean {
   return getActiveControllers().has(projectId);
 }
 
-export function stopLocalAgentRun(projectId: string): boolean {
+export async function stopLocalAgentRun(projectId: string): Promise<boolean> {
   const controllers = getActiveControllers();
   const controller = controllers.get(projectId);
   if (controller) {
@@ -45,7 +46,7 @@ export function stopLocalAgentRun(projectId: string): boolean {
     return true;
   }
 
-  const meta = readProjectMeta(projectId);
+  const meta = (await hydrateLocalProjectFromDb(projectId, "dev")) ?? readProjectMeta(projectId);
   if (meta && meta.agentProcessStatus === "init") {
     const now = new Date().toISOString();
     meta.agentProcessStatus = "done";
@@ -64,6 +65,7 @@ export function stopLocalAgentRun(projectId: string): boolean {
     meta.conversation.push(msg);
     meta.realtimeConversation.push(msg);
     writeProjectMeta(meta);
+    await syncLocalProjectToDb(projectId, "dev");
     return true;
   }
   return false;
@@ -93,8 +95,8 @@ export type StartLocalRunResult =
       errorMessage: string;
     };
 
-export function startLocalAgentRun(input: StartLocalRunInput): StartLocalRunResult {
-  const meta = readProjectMeta(input.projectId);
+export async function startLocalAgentRun(input: StartLocalRunInput): Promise<StartLocalRunResult> {
+  const meta = (await hydrateLocalProjectFromDb(input.projectId, "dev")) ?? readProjectMeta(input.projectId);
   if (!meta) {
     return { ok: false, status: 404, errorCode: "PROJECT_NOT_FOUND", errorMessage: "Project not found" };
   }
@@ -176,7 +178,10 @@ export function startLocalAgentRun(input: StartLocalRunInput): StartLocalRunResu
   writeProjectMeta(meta);
   appendProjectLog(input.projectId, `Started ${mode} run ${runId} (${resolved.provider}:${resolved.model})`);
 
-  void executeRun({
+  // Persist initial "init" state to Postgres BEFORE returning HTTP 200 so any serverless polling container sees it immediately.
+  await syncLocalProjectToDb(input.projectId, "dev");
+
+  const runPromise = executeRun({
     projectId: input.projectId,
     runId,
     prompt: input.prompt,
@@ -187,6 +192,13 @@ export function startLocalAgentRun(input: StartLocalRunInput): StartLocalRunResu
     contextCleared,
     controller,
   });
+
+  // Keep Vercel serverless execution alive after returning 200 until executeRun finishes & syncs to DB.
+  try {
+    waitUntil(runPromise);
+  } catch {
+    void runPromise;
+  }
 
   return {
     ok: true,
@@ -262,9 +274,6 @@ async function executeRun(params: {
 
     const isBuild = mode === "build";
     const changes = isBuild ? applyGeneratedChanges(projectId, output.files, output.deletePaths) : [];
-    if (isBuild) {
-      await syncLocalProjectToDb(projectId, "dev");
-    }
 
     updateProgress((m) => {
       const at = new Date().toISOString();
@@ -336,6 +345,7 @@ async function executeRun(params: {
           ? `Run ${runId} completed (${version._id}, ${changes.length} files).`
           : `Run ${runId} (${mode} mode) completed.`
       );
+      await syncLocalProjectToDb(projectId, "dev");
     }
   } catch (err) {
     const isAbort = controller.signal.aborted || (err instanceof Error && err.name === "AbortError");
@@ -364,6 +374,7 @@ async function executeRun(params: {
       failMeta.realtimeConversation = [msg];
       writeProjectMeta(failMeta);
       appendProjectLog(projectId, isAbort ? `Run ${runId} cancelled by user.` : `Run ${runId} failed: ${errorMessage}`);
+      await syncLocalProjectToDb(projectId, "dev");
     }
   } finally {
     if (controllers.get(projectId) === controller) {
