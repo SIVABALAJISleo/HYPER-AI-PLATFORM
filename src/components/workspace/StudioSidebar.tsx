@@ -401,25 +401,37 @@ export function StudioSidebar({
           </button>
 
           {avatarMenuOpen && (
-            <div className="bb-hairline absolute bottom-11 left-0 z-50 w-64 rounded-2xl bg-surface-2 p-1.5 shadow-xl text-xs">
-              <div className="flex items-center justify-between rounded-xl px-2.5 py-2 border-b border-hairline mb-1">
-                <div className="flex items-center gap-2.5 min-w-0">
+            <div className="bb-hairline absolute bottom-11 left-0 z-50 w-56 max-w-[calc(100vw-2rem)] rounded-2xl bg-surface-2 p-1.5 shadow-xl text-xs">
+              <div className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 border-b border-hairline mb-1">
+                <div className="flex items-center gap-2 min-w-0">
                   <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-orange-500 text-xs font-bold text-white">
                     {account?.initial || "H"}
                   </span>
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-ink">{BRAND.studioName}</p>
-                    <p className="text-[11px] text-ink-3 capitalize">{account?.role || "Builder"} account</p>
+                    <p className="truncate text-[11px] text-ink-3 capitalize">{account?.role || "Builder"} account</p>
                   </div>
                 </div>
                 <Link
                   href="/login"
                   onClick={() => setAvatarMenuOpen(false)}
-                  className="text-[11px] font-medium text-brand hover:underline"
+                  className="shrink-0 text-[11px] font-medium text-brand hover:underline"
                 >
                   Switch
                 </Link>
               </div>
+
+              <Link
+                href="/projects"
+                onClick={() => {
+                  setAvatarMenuOpen(false);
+                  onCloseMobile();
+                }}
+                className="flex items-center justify-between rounded-xl px-2.5 py-1.5 text-ink-2 hover:bg-muted hover:text-ink"
+              >
+                <span>Inbox</span>
+                <span className="size-1.5 rounded-full bg-red-500" aria-hidden />
+              </Link>
 
               {account?.role === "admin" && (
                 <Link
@@ -466,26 +478,38 @@ export function StudioSidebar({
               )}
 
               <Link
+                href="/contact"
+                onClick={() => {
+                  setAvatarMenuOpen(false);
+                  onCloseMobile();
+                }}
+                className="flex items-center justify-between rounded-xl px-2.5 py-1.5 text-ink-2 hover:bg-muted hover:text-ink"
+              >
+                <span>Support</span>
+                <span className="text-ink-4">›</span>
+              </Link>
+
+              <Link
                 href="/docs"
                 onClick={() => {
                   setAvatarMenuOpen(false);
                   onCloseMobile();
                 }}
-                className="flex items-center justify-between rounded-xl px-2.5 py-2 text-ink-2 hover:bg-muted hover:text-ink"
+                className="flex items-center justify-between rounded-xl px-2.5 py-1.5 text-ink-2 hover:bg-muted hover:text-ink"
               >
                 <span>Documentation</span>
                 <span className="text-ink-4">›</span>
               </Link>
 
               <Link
-                href="/api/health"
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => setAvatarMenuOpen(false)}
-                className="flex items-center justify-between rounded-xl px-2.5 py-2 text-ink-2 hover:bg-muted hover:text-ink"
+                href="/showcase"
+                onClick={() => {
+                  setAvatarMenuOpen(false);
+                  onCloseMobile();
+                }}
+                className="flex items-center justify-between rounded-xl px-2.5 py-1.5 text-ink-2 hover:bg-muted hover:text-ink"
               >
-                <span>System Status</span>
-                <ExternalLink className="size-3 text-ink-4" />
+                <span>Community</span>
               </Link>
 
               <Link

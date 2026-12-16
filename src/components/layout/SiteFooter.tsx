@@ -23,34 +23,32 @@ export function SiteFooter() {
 
   return (
     <footer className="border-t border-hairline bg-surface-2 text-ink-2">
-      <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
-        <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
-          <div className="space-y-1.5 text-xs">
-            <div className="flex items-center gap-2 font-semibold text-ink">
-              <ShieldCheck className="size-4 text-brand" aria-hidden />
+      <div className="mx-auto max-w-6xl px-4 py-3 sm:px-6">
+        <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+              <ShieldCheck className="size-3.5 text-brand" aria-hidden />
               <span>{BRAND.name}</span>
               <span className="text-ink-4">·</span>
-              <span>Operated by {MERCHANT_CONTACT.legalName}</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ink-3">
-              <a
-                href={`mailto:${MERCHANT_CONTACT.email}`}
-                className="inline-flex items-center gap-1.5 hover:text-ink"
-              >
-                <Mail className="size-3.5" aria-hidden />
-                <span>{MERCHANT_CONTACT.email}</span>
-              </a>
-              <a
-                href={`tel:${MERCHANT_CONTACT.phone}`}
-                className="inline-flex items-center gap-1.5 hover:text-ink"
-              >
-                <Phone className="size-3.5" aria-hidden />
-                <span>{MERCHANT_CONTACT.phone}</span>
-              </a>
-            </div>
+              <span>{MERCHANT_CONTACT.legalName}</span>
+            </span>
+            <a
+              href={`mailto:${MERCHANT_CONTACT.email}`}
+              className="inline-flex items-center gap-1 text-ink-3 hover:text-ink"
+            >
+              <Mail className="size-3" aria-hidden />
+              <span>{MERCHANT_CONTACT.email}</span>
+            </a>
+            <a
+              href={`tel:${MERCHANT_CONTACT.phone}`}
+              className="inline-flex items-center gap-1 text-ink-3 hover:text-ink"
+            >
+              <Phone className="size-3" aria-hidden />
+              <span>{MERCHANT_CONTACT.phone}</span>
+            </a>
           </div>
 
-          <nav aria-label="Legal and support navigation" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-ink-2">
+          <nav aria-label="Legal and support navigation" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-medium text-ink-2">
             <Link href="/pricing" className="hover:text-ink hover:underline underline-offset-4">
               Pricing
             </Link>
@@ -58,13 +56,13 @@ export function SiteFooter() {
               Contact Us
             </Link>
             <Link href="/terms" className="hover:text-ink hover:underline underline-offset-4">
-              Terms &amp; Conditions
+              Terms
             </Link>
             <Link href="/privacy" className="hover:text-ink hover:underline underline-offset-4">
-              Privacy Policy
+              Privacy
             </Link>
             <Link href="/refund" className="hover:text-ink hover:underline underline-offset-4">
-              Refund &amp; Cancellation Policy
+              Refund
             </Link>
             <Link href="/docs" className="hover:text-ink hover:underline underline-offset-4">
               Docs
@@ -72,7 +70,7 @@ export function SiteFooter() {
           </nav>
         </div>
 
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-4 text-[11px] text-ink-4">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2 text-[10px] text-ink-4">
           <span>
             &copy; {new Date().getFullYear()} {MERCHANT_CONTACT.legalName} &mdash; {MERCHANT_CONTACT.businessName}. All rights reserved.
           </span>
