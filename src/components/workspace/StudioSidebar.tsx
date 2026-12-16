@@ -27,6 +27,10 @@ import {
 import { Logo } from "@/components/brand/Logo";
 import { authClient } from "@/lib/auth-client";
 import { BRAND } from "@/lib/brand";
+import { loadLocalProjectSnapshot, saveLocalProjectSnapshot } from "@/lib/local-first/idb-store";
+import { computeSyncDelta } from "@/lib/local-first/sync-engine";
+
+export { loadLocalProjectSnapshot, saveLocalProjectSnapshot, computeSyncDelta };
 import type { VcaasProjectSummary } from "@/lib/vcaas-types";
 
 export type StudioTab = "all" | "recent" | "pinned" | "templates";
