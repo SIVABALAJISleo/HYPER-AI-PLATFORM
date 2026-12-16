@@ -1,9 +1,18 @@
 "use client";
 
 import * as React from "react";
-import { CpuIcon, ChevronDownIcon } from "lucide-react";
+import { CpuIcon, ChevronDownIcon, KeyRoundIcon } from "lucide-react";
 import { api } from "@/lib/api";
 import type { AppConfigPayload, LocalAiProviderId } from "@/lib/ai-provider-types";
+import {
+  clearClientByokConfig,
+  getClientByokConfig,
+  saveClientByokConfig,
+  type ByokProviderId,
+} from "@/lib/local-ai/providers";
+
+export { clearClientByokConfig, getClientByokConfig, saveClientByokConfig };
+export type { ByokProviderId };
 import {
   DropdownMenu,
   DropdownMenuContent,

@@ -693,3 +693,46 @@ export async function generateAppFiles(params: GenerateAppParams): Promise<Gener
   console.warn("[local-ai] All cloud AI keys failed or expired; using built-in resilient builder fallback.");
   return demoFallback();
 }
+
+export type ByokProviderId =
+  | "gemini"
+  | "groq"
+  | "cerebras"
+  | "openrouter"
+  | "openai"
+  | "anthropic"
+  | "custom";
+
+export interface ByokConfig {
+  provider: ByokProviderId;
+  apiKey: string;
+  baseUrl?: string;
+}
+
+const BYOK_STORAGE_KEY = "hyper_byok_config_v1";
+
+export function getClientByokConfig(): ByokConfig | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(BYOK_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ByokConfig;
+    return parsed?.apiKey ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveClientByokConfig(config: ByokConfig): void {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(BYOK_STORAGE_KEY, JSON.stringify(config));
+}
+
+export function clearClientByokConfig(): void {
+  if (typeof window === "undefined") return;
+  window.localStorage.removeItem(BYOK_STORAGE_KEY);
+}
+
+export function isManagedLlmPoolEnabled(): boolean {
+  return typeof process !== "undefined" && process.env?.HYPER_MANAGED_LLM_ENABLED === "true";
+}
