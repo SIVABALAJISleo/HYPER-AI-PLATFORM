@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { GlobalErrorCatcher } from "@/components/GlobalErrorCatcher";
+import { SiteFooter } from "@/components/layout/SiteFooter";
 import { Toaster } from "@/components/ui/sonner";
 import { TotalumLimitModal } from "@/components/workspace/TotalumLimitModal";
 import { BRAND } from "@/lib/brand";
@@ -47,6 +48,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <TotalumLimitModal />
         <div className="min-h-screen flex flex-col">
           <main className="flex-1">{children}</main>
+          <SiteFooter />
         </div>
       </body>
     </html>

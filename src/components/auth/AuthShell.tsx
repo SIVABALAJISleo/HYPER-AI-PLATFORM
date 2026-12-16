@@ -13,7 +13,7 @@ interface AuthShellProps {
 
 export function AuthShell({ title, subtitle, children, footer }: AuthShellProps) {
   return (
-    <div className="min-h-screen bg-surface-base flex flex-col justify-between px-4 py-8 sm:px-6">
+    <div className="min-h-[calc(100vh-148px)] bg-surface-base flex flex-col justify-between px-4 py-8 sm:px-6">
       <div className="mx-auto w-full max-w-md pt-4">
         <div className="mb-8 flex items-center justify-between">
           <Logo />
