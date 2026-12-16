@@ -11,6 +11,9 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import type { ServerWake } from "./use-server-wake";
 import type { ActiveEditorPresence, CursorLocation, RemoteDraftEntry } from "@/lib/collab-types";
+import { createYjsProjectRoom } from "@/lib/collab/yjs-provider";
+
+export { createYjsProjectRoom };
 import {
   Loader2,
   RefreshCw,

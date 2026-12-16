@@ -13,6 +13,10 @@ import {
     TriangleAlertIcon,
     GitBranchIcon,
 } from "lucide-react";
+import { pushDirectToGitHub, prepareCommitFiles } from "@/lib/github/direct-sync";
+import { generateHyperCiWorkflow } from "@/lib/github/actions-scaffold";
+
+export { pushDirectToGitHub, prepareCommitFiles, generateHyperCiWorkflow };
 import { ConfirmDialog, CopyButton, Modal, StatusPill } from "@/components/primitives";
 import { PaidFeature, CapabilityUsage } from "@/components/plan/PaidFeature";
 import { useCapabilities } from "@/components/plan/CapabilityProvider";

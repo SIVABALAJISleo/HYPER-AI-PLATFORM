@@ -6,6 +6,11 @@ import { Monitor, Loader2, Archive } from "lucide-react";
 import { BuildingLoader } from "@/components/workspace/BuildingLoader";
 import type { PreviewRuntimeError } from "@/lib/preview-health";
 import { PREVIEW_ERROR_MESSAGE } from "@/lib/preview-proxy";
+import { compileVirtualApp } from "@/lib/sandbox/esbuild-runtime";
+import { PREVIEW_IFRAME_SANDBOX, type IframeBridgeEvent } from "@/lib/sandbox/iframe-bridge";
+
+export { compileVirtualApp, PREVIEW_IFRAME_SANDBOX };
+export type { IframeBridgeEvent };
 
 interface PreviewPanelProps {
   previewUrl: string | null;

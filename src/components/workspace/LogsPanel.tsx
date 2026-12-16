@@ -38,6 +38,11 @@ import { toast } from "@/lib/toast";
 import { vcaasApi } from "@/lib/vcaas";
 import type { VcaasErrorCode } from "@/lib/vcaas-errors";
 import type { PreviewRuntimeError } from "@/lib/preview-health";
+import type { IframeBridgeEvent } from "@/lib/sandbox/iframe-bridge";
+import { executeEdgeApiRequest } from "@/lib/sandbox/edge-api-runner";
+
+export { executeEdgeApiRequest };
+export type { IframeBridgeEvent };
 import { cn } from "@/lib/utils";
 import { WandSparklesIcon } from "lucide-react";
 

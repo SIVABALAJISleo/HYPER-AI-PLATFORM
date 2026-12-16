@@ -5,6 +5,9 @@ import Link from "next/link";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Check, Cpu, CreditCard, Globe, Mail, Search, ShieldCheck, Sparkles, TrendingUp, Briefcase, X } from "lucide-react";
 import { STORAGE_PREFIX } from "@/lib/brand";
+import { McpClientRegistry } from "@/lib/mcp/client-registry";
+
+export { McpClientRegistry };
 
 type ConnectorCategory = "all" | "enabled" | "security" | "grow" | "sell" | "communicate" | "work" | "ai";
 

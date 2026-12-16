@@ -13,6 +13,11 @@ import { vcaasApi } from "@/lib/vcaas";
 import { DiffViewer } from "@/components/workspace/DiffViewer";
 import { PlanReviewCard } from "@/components/workspace/PlanReviewCard";
 import { GithubPromptButton } from "@/components/prompt/GithubPromptButton";
+import { parseInlineLinkPreviews } from "@/lib/local-ai/link-previews";
+import { estimateRunCost } from "@/lib/local-ai/media-estimator";
+import { detectWebGpuCapability } from "@/lib/local-ai/webgpu-provider";
+
+export { parseInlineLinkPreviews, estimateRunCost, detectWebGpuCapability };
 import { RunOptionsMenu, RunOptionsChips, useRunOptions } from "@/components/workspace/RunOptionsMenu";
 import { AttachmentPreviews } from "@/components/workspace/AttachmentPreview";
 import { filesFromClipboard } from "@/lib/attachments";

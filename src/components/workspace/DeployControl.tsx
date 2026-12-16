@@ -13,6 +13,11 @@ import {
     TriangleAlertIcon,
 } from "lucide-react";
 import { CopyButton, Modal, StatusPill } from "@/components/primitives";
+import { deployToCloudflarePages } from "@/lib/deploy/cloudflare-pages";
+import { provisionNeonDatabase } from "@/lib/deploy/neon-provisioner";
+import { getR2Status } from "@/lib/deploy/r2-storage";
+
+export { deployToCloudflarePages, provisionNeonDatabase, getR2Status };
 import { Button } from "@/components/ui/button";
 import { useT } from "@/i18n";
 import { getDomainProgress } from "@/lib/domain-status";
