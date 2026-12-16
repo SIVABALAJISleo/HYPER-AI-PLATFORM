@@ -1,5 +1,6 @@
 export interface IframeBridgeEvent {
-  source: "hyper-preview-bridge";
+  source: "hyper-preview" | "hyper-preview-bridge";
+  type?: "error" | "console" | "network" | "smoke";
   kind: "error" | "console" | "network" | "smoke";
   level?: "log" | "warn" | "error";
   message?: string;
@@ -21,7 +22,7 @@ export function buildIframeBridgeScript(): string {
 (function() {
   var post = function(payload) {
     try {
-      window.parent.postMessage(Object.assign({ source: "hyper-preview-bridge", timestamp: new Date().toISOString() }, payload), "*");
+      window.parent.postMessage(Object.assign({ source: "hyper-preview", type: payload.kind, timestamp: new Date().toISOString() }, payload), "*");
     } catch (_) {}
   };
 

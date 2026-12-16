@@ -43,6 +43,21 @@ import { executeEdgeApiRequest } from "@/lib/sandbox/edge-api-runner";
 
 export { executeEdgeApiRequest };
 export type { IframeBridgeEvent };
+
+export function subscribePreviewTelemetry(
+  onEvent: (event: IframeBridgeEvent) => void
+): () => void {
+  if (typeof window === "undefined") return () => {};
+  const handler = (ev: MessageEvent) => {
+    const data = ev.data as IframeBridgeEvent | undefined;
+    if (!data || (data.source !== "hyper-preview" && data.source !== "hyper-preview-bridge")) {
+      return;
+    }
+    onEvent(data);
+  };
+  window.addEventListener("message", handler);
+  return () => window.removeEventListener("message", handler);
+}
 import { cn } from "@/lib/utils";
 import { WandSparklesIcon } from "lucide-react";
 
