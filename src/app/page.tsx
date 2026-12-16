@@ -748,7 +748,7 @@ export default function DashboardPage() {
               </p>
 
               {/* ── The prompt box ── */}
-              <div className="mt-8 rounded-[28px] bg-surface-2 p-3 text-left shadow-card ring-1 ring-black/[0.04] transition-[box-shadow] duration-500 ease-out focus-within:ring-black/[0.16]">
+              <div className="mx-auto mt-8 max-w-[660px] rounded-[28px] border border-white/90 bg-surface-2 p-3 text-left shadow-[0_12px_40px_-10px_rgba(0,0,0,0.12)] ring-1 ring-black/[0.08] transition-[box-shadow] duration-500 ease-out focus-within:ring-black/[0.18]">
                 <div className="relative">
                   <textarea
                     ref={heroTextareaRef}

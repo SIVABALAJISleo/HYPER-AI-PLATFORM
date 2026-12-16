@@ -83,20 +83,20 @@ export default function PricingPage() {
   const enterpriseTier = ENTERPRISE_TIERS[enterpriseTierIdx];
 
   return (
-    <div className="min-h-screen bg-[#fafafa] text-neutral-900">
-      <header className="border-b border-neutral-200 bg-white/85 backdrop-blur-md">
+    <div className="min-h-screen bg-[#FAF9F6] text-neutral-950">
+      <header className="sticky top-0 z-30 border-b border-black/[0.06] bg-[#FAF9F6]/90 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-5 sm:px-8">
           <Logo />
           <div className="flex items-center gap-4">
-            <Link href="/showcase" className="text-sm text-neutral-600 hover:text-neutral-900">
+            <Link href="/showcase" className="text-sm text-neutral-600 hover:text-neutral-950">
               Showcase
             </Link>
-            <Link href="/changelog" className="text-sm text-neutral-600 hover:text-neutral-900">
+            <Link href="/changelog" className="text-sm text-neutral-600 hover:text-neutral-950">
               Changelog
             </Link>
             <Link
               href="/"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 text-sm font-medium text-neutral-700 hover:bg-neutral-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-black/10 bg-white px-3.5 text-sm font-medium text-neutral-800 hover:bg-neutral-50"
             >
               <ArrowLeft className="size-3.5" />
               Studio
@@ -105,20 +105,23 @@ export default function PricingPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-10 sm:px-8">
+      <main className="mx-auto max-w-7xl px-4 py-12 sm:px-8">
         {/* Title & Billing Toggle */}
-        <div className="mb-7">
-          <h1 className="text-2xl font-semibold tracking-tight text-neutral-900">
-            Change your plan
+        <div className="mb-9 text-center">
+          <h1 className="text-3xl font-semibold tracking-tight text-neutral-950 sm:text-4xl">
+            Plans built for fast builders
           </h1>
-          <div className="mt-4 inline-flex items-center rounded-lg border border-neutral-200 bg-neutral-100 p-0.5 text-sm">
+          <p className="mt-2 text-sm text-neutral-600 sm:text-base">
+            Start for free on {BRAND.name}, or scale with monthly and yearly credit plans.
+          </p>
+          <div className="mt-5 inline-flex items-center rounded-full bg-[#ECEAE4] p-1 text-sm">
             <button
               type="button"
               onClick={() => setBilling("monthly")}
-              className={`rounded-md px-3 py-1.5 font-medium transition ${
+              className={`rounded-full px-4 py-1.5 font-medium transition ${
                 billing === "monthly"
-                  ? "bg-white text-neutral-900 shadow-xs"
-                  : "text-neutral-600 hover:text-neutral-900"
+                  ? "bg-white text-neutral-950 shadow-xs"
+                  : "text-neutral-600 hover:text-neutral-950"
               }`}
             >
               Monthly
@@ -126,31 +129,89 @@ export default function PricingPage() {
             <button
               type="button"
               onClick={() => setBilling("yearly")}
-              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition ${
+              className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 font-medium transition ${
                 billing === "yearly"
-                  ? "bg-white text-neutral-900 shadow-xs"
-                  : "text-neutral-600 hover:text-neutral-900"
+                  ? "bg-white text-neutral-950 shadow-xs"
+                  : "text-neutral-600 hover:text-neutral-950"
               }`}
             >
               <span>Yearly</span>
-              <span className="text-xs font-medium text-violet-600">2 months free</span>
+              <span className="text-xs font-semibold text-blue-600">2 months free</span>
             </button>
           </div>
         </div>
 
-        {/* 3 Plan Cards */}
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-          {/* Pro */}
-          <div className="flex flex-col rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs">
+        {/* 4 Plan Cards (Free, Pro, Business, Enterprise) */}
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-4">
+          {/* Free */}
+          <div className="flex flex-col rounded-3xl border border-black/[0.08] bg-white p-6 shadow-xs">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-neutral-900">Pro</h2>
+              <h2 className="text-lg font-semibold text-neutral-950">Free</h2>
+            </div>
+            <p className="mt-1.5 text-sm text-neutral-600 min-h-[40px]">
+              Explore {BRAND.name} and launch your first live projects at zero cost.
+            </p>
+            <div className="mt-5 flex items-baseline gap-1">
+              <span className="text-4xl font-semibold tracking-tight text-neutral-950">$0</span>
+              <span className="text-sm text-neutral-500">/ month</span>
+            </div>
+            <div className="mt-5 min-h-[38px]" />
+            <div className="mt-3 text-xs leading-relaxed text-neutral-500 min-h-[42px]">
+              <p className="font-medium text-blue-600">5 daily credits</p>
+              <p className="mt-0.5">Up to 30 monthly credits included.</p>
+            </div>
+            <Link
+              href="/signup"
+              className="mt-5 inline-flex h-10 w-full items-center justify-center rounded-full border border-black/15 bg-white text-sm font-medium text-neutral-950 transition hover:bg-neutral-50"
+            >
+              Get started
+            </Link>
+            <div className="mt-5 space-y-2 border-t border-neutral-100 pt-4 text-xs text-neutral-600">
+              <div className="flex items-center gap-2">
+                <Users className="size-3.5 text-neutral-400" />
+                <span>Single workspace</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Gift className="size-3.5 text-neutral-400" />
+                <span>Free starter allowance</span>
+              </div>
+            </div>
+            <div className="mt-5 border-t border-neutral-100 pt-5">
+              <p className="text-sm font-medium text-neutral-950">Includes</p>
+              <ul className="mt-3 space-y-2.5 text-sm text-neutral-600">
+                {[
+                  "Public showcase projects",
+                  "In-browser live preview",
+                  "PGlite isolated database",
+                  "GitHub export & sync",
+                  "Community support",
+                ].map((item) => (
+                  <li key={item} className="flex items-start gap-2.5">
+                    <Check className="mt-0.5 size-4 shrink-0 text-neutral-500" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+
+          {/* Pro */}
+          <div className="flex flex-col rounded-3xl border border-black/15 bg-white p-6 shadow-xl ring-1 ring-black/[0.06]">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-neutral-950">Pro</h2>
+              <span className="rounded-full bg-neutral-950 px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                Popular
+              </span>
             </div>
             <p className="mt-1.5 text-sm text-neutral-600 min-h-[40px]">
               Designed for fast-moving teams building together in real time.
             </p>
 
-            <div className="mt-5 flex items-baseline gap-1">
-              <span className="text-4xl font-semibold tracking-tight text-neutral-900">
+            <div className="mt-5 flex items-baseline gap-2">
+              {billing === "yearly" && (
+                <span className="text-lg text-neutral-400 line-through">${proTier.monthlyPrice}</span>
+              )}
+              <span className="text-4xl font-semibold tracking-tight text-neutral-950">
                 ${calcPrice(proTier.monthlyPrice)}
               </span>
               <span className="text-sm text-neutral-500">/ month</span>
@@ -183,9 +244,9 @@ export default function PricingPage() {
               type="button"
               disabled={loadingPlan === "pro"}
               onClick={() => handleCheckout("pro", proTier.credits)}
-              className="mt-5 h-10 w-full rounded-lg bg-[#5b47fb] text-sm font-medium text-white transition hover:bg-[#4b38e6] disabled:opacity-60"
+              className="mt-5 h-10 w-full rounded-full bg-neutral-950 text-sm font-medium text-white transition hover:bg-neutral-800 disabled:opacity-60"
             >
-              {loadingPlan === "pro" ? "Starting..." : "Upgrade"}
+              {loadingPlan === "pro" ? "Starting..." : "Get started"}
             </button>
 
             <div className="mt-5 space-y-2 border-t border-neutral-100 pt-4 text-xs text-neutral-600">
@@ -225,16 +286,19 @@ export default function PricingPage() {
           </div>
 
           {/* Business */}
-          <div className="flex flex-col rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs">
+          <div className="flex flex-col rounded-3xl border border-black/[0.08] bg-white p-6 shadow-xs">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-neutral-900">Business</h2>
+              <h2 className="text-lg font-semibold text-neutral-950">Business</h2>
             </div>
             <p className="mt-1.5 text-sm text-neutral-600 min-h-[40px]">
               Advanced controls and power features for growing departments.
             </p>
 
-            <div className="mt-5 flex items-baseline gap-1">
-              <span className="text-4xl font-semibold tracking-tight text-neutral-900">
+            <div className="mt-5 flex items-baseline gap-2">
+              {billing === "yearly" && (
+                <span className="text-lg text-neutral-400 line-through">${businessTier.monthlyPrice}</span>
+              )}
+              <span className="text-4xl font-semibold tracking-tight text-neutral-950">
                 ${calcPrice(businessTier.monthlyPrice)}
               </span>
               <span className="text-sm text-neutral-500">/ month</span>
@@ -262,9 +326,9 @@ export default function PricingPage() {
               type="button"
               disabled={loadingPlan === "business"}
               onClick={() => handleCheckout("business", businessTier.credits)}
-              className="mt-5 h-10 w-full rounded-lg border border-neutral-200 bg-white text-sm font-medium text-neutral-900 transition hover:bg-neutral-50 disabled:opacity-60"
+              className="mt-5 h-10 w-full rounded-full border border-black/15 bg-white text-sm font-medium text-neutral-950 transition hover:bg-neutral-50 disabled:opacity-60"
             >
-              {loadingPlan === "business" ? "Starting..." : "Upgrade"}
+              {loadingPlan === "business" ? "Starting..." : "Get started"}
             </button>
 
             <div className="mt-5 space-y-2 border-t border-neutral-100 pt-4 text-xs text-neutral-600">
@@ -301,10 +365,10 @@ export default function PricingPage() {
           </div>
 
           {/* Enterprise */}
-          <div className="flex flex-col rounded-2xl border border-neutral-200 bg-white p-6 shadow-xs">
+          <div className="flex flex-col rounded-3xl border border-black/[0.08] bg-white p-6 shadow-xs">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold text-neutral-900">Enterprise</h2>
-              <span className="rounded-md bg-violet-100 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-violet-700">
+              <h2 className="text-lg font-semibold text-neutral-950">Enterprise</h2>
+              <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-blue-700">
                 ADD-ONS AVAILABLE
               </span>
             </div>
@@ -312,8 +376,11 @@ export default function PricingPage() {
               Built for large orgs needing flexibility, scale, and governance.
             </p>
 
-            <div className="mt-5 flex items-baseline gap-1">
-              <span className="text-4xl font-semibold tracking-tight text-neutral-900">
+            <div className="mt-5 flex items-baseline gap-2">
+              {billing === "yearly" && (
+                <span className="text-lg text-neutral-400 line-through">${enterpriseTier.monthlyPrice}</span>
+              )}
+              <span className="text-4xl font-semibold tracking-tight text-neutral-950">
                 ${calcPrice(enterpriseTier.monthlyPrice)}
               </span>
               <span className="text-sm text-neutral-500">/ month</span>
@@ -342,14 +409,14 @@ export default function PricingPage() {
                 type="button"
                 disabled={loadingPlan === "enterprise"}
                 onClick={() => handleCheckout("enterprise", enterpriseTier.credits)}
-                className="h-10 w-full rounded-lg border border-neutral-200 bg-white text-sm font-medium text-neutral-900 transition hover:bg-neutral-50 disabled:opacity-60"
+                className="h-10 w-full rounded-full border border-black/15 bg-white text-sm font-medium text-neutral-950 transition hover:bg-neutral-50 disabled:opacity-60"
               >
-                {loadingPlan === "enterprise" ? "Starting..." : "Upgrade"}
+                {loadingPlan === "enterprise" ? "Starting..." : "Get started"}
               </button>
               <button
                 type="button"
                 onClick={handleBookDemo}
-                className="h-10 w-full rounded-lg border border-neutral-200 bg-neutral-50 text-sm font-medium text-neutral-800 transition hover:bg-neutral-100"
+                className="h-10 w-full rounded-full border border-black/10 bg-[#FAF9F6] text-sm font-medium text-neutral-800 transition hover:bg-neutral-100"
               >
                 Book a demo
               </button>
