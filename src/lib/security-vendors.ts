@@ -12,6 +12,8 @@ export interface ScaFinding {
   packageOrFile: string;
   title: string;
   remediation: string;
+  reachable?: boolean;
+  reachableInFiles?: string[];
 }
 
 export interface ComplianceControlEvidence {
@@ -118,7 +120,7 @@ export function runVendorSecurityEvaluation(params: {
     remediation: f.description,
   }));
 
-  // Real package.json SCA dependency check
+  // Real package.json SCA dependency check with source-code reachability filtering
   const pkgRaw = params.files["package.json"];
   if (pkgRaw) {
     try {
@@ -127,16 +129,26 @@ export function runVendorSecurityEvaluation(params: {
         devDependencies?: Record<string, string>;
       };
       const allDeps = { ...(pkgJson.dependencies || {}), ...(pkgJson.devDependencies || {}) };
+      const sourceEntries = Object.entries(params.files).filter(([p]) => /\.(?:ts|tsx|js|jsx|mjs|cjs)$/i.test(p));
       for (const rule of KNOWN_RISKY_DEP_PATTERNS) {
         if (allDeps[rule.pkg]) {
+          const importRx = new RegExp(`(?:from\\s+["']${rule.pkg}(?:/[^"']*)?["']|require\\(["']${rule.pkg}(?:/[^"']*)?["']\\))`);
+          const reachableInFiles = sourceEntries
+            .filter(([, content]) => importRx.test(content))
+            .map(([filePath]) => filePath);
+          const reachable = reachableInFiles.length > 0;
           vendorFindings.push({
             id: `sca-${rule.pkg}-${crypto.createHash("sha1").update(allDeps[rule.pkg]).digest("hex").slice(0, 6)}`,
             vendor: params.vendor,
             scanner: "SCA",
-            severity: rule.severity,
+            severity: reachable ? rule.severity : "low",
             packageOrFile: `package.json (${rule.pkg}@${allDeps[rule.pkg]})`,
             title: `${rule.pkg}: ${rule.cve}`,
-            remediation: `Verify ${rule.pkg} satisfies ${rule.minSafeHint} in package lockfile.`,
+            remediation: reachable
+              ? `Reachable in ${reachableInFiles.slice(0, 3).join(", ")}. Upgrade ${rule.pkg} to ${rule.minSafeHint}.`
+              : `Unreachable in current source imports (low priority). Verify ${rule.pkg} satisfies ${rule.minSafeHint} when convenient.`,
+            reachable,
+            reachableInFiles: reachableInFiles.slice(0, 5),
           });
         }
       }

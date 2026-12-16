@@ -264,3 +264,67 @@ test("Wiz SCA/SAST and Aikido AI dynamic evaluation generate SARIF 2.1.0 and SOC
   assert.equal(evalRes.complianceControls.filter((c) => c.status === "passing").length >= 4, true);
   assert.equal(evalRes.sarifSummary.version, "2.1.0");
 });
+
+test("December 2026 governance: reachability CVE triage, mid-build credit check-in, automation cap, selective publish, and large-file cleanup", async () => {
+  const scannerUrl = toDataUrl("src/lib/security-scanner.ts");
+  const vendors = await loadTsModule("src/lib/security-vendors.ts", {
+    "@/lib/safe-url": safeUrlStub,
+    "@/lib/security-scanner": scannerUrl,
+  });
+  const gov = await loadTsModule("src/lib/automation-governance.ts");
+
+  const evalRes = vendors.runVendorSecurityEvaluation({
+    vendor: "wiz",
+    projectId: "reach-app",
+    files: {
+      "package.json": JSON.stringify({ dependencies: { axios: "0.21.0", lodash: "4.17.15" } }),
+      "src/lib/client.ts": 'import axios from "axios"; export const api = axios.create();',
+    },
+    secretNames: [],
+    workspacePosture: {
+      ssoEnabled: true,
+      scimEnabled: false,
+      internalPublishOnly: false,
+      kmsKeyStatus: "verified",
+      siemStreamsCount: 0,
+      auditLogCount: 5,
+    },
+  });
+  const axiosFinding = evalRes.vendorFindings.find((f) => f.scanner === "SCA" && f.packageOrFile.includes("axios"));
+  const lodashFinding = evalRes.vendorFindings.find((f) => f.scanner === "SCA" && f.packageOrFile.includes("lodash"));
+  assert.equal(axiosFinding?.reachable, true);
+  assert.equal(axiosFinding?.severity, "high");
+  assert.equal(lodashFinding?.reachable, false);
+  assert.equal(lodashFinding?.severity, "low");
+
+  const pauseCheck = gov.evaluateMidBuildCreditCheckIn({ creditsRemaining: 1.5, estimatedStepCost: 1.0 });
+  assert.equal(pauseCheck.pauseRequired, true);
+  assert.equal(pauseCheck.checkpointAction, "confirm-or-topup");
+
+  assert.equal(gov.checkMonthlyAutomationCap({ monthlyCap: 10, usedThisMonth: 9, nextRunCost: 2 }).allowed, false);
+  assert.equal(gov.checkMonthlyAutomationCap({ monthlyCap: 10, usedThisMonth: 5, nextRunCost: 2 }).allowed, true);
+
+  assert.equal(
+    gov.filterSelectiveWorkspaceAccess({
+      visibility: "org-selected",
+      ownerWorkspaceId: "ws-1",
+      allowedWorkspaceIds: ["ws-2"],
+      viewerWorkspaceIds: ["ws-2"],
+    }),
+    true
+  );
+  assert.equal(
+    gov.filterSelectiveWorkspaceAccess({
+      visibility: "org-selected",
+      ownerWorkspaceId: "ws-1",
+      allowedWorkspaceIds: ["ws-2"],
+      viewerWorkspaceIds: ["ws-3"],
+    }),
+    false
+  );
+
+  const large = gov.findOversizedProjectFiles({ "big.bin": "x".repeat(200), "ok.ts": "hi" }, 100, 150);
+  assert.equal(large.length, 1);
+  assert.equal(large[0].path, "big.bin");
+  assert.equal(large[0].exceedsGitHubLimit, true);
+});
