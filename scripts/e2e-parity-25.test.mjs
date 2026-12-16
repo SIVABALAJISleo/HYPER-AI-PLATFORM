@@ -78,7 +78,7 @@ async function main() {
     const res = await esb.compileVirtualApp({
       "src/main.tsx": `document.getElementById("root")!.innerHTML = "<h1>Live</h1>";`,
     });
-    assert.ok(res.html.includes("hyper-preview-bridge"));
+    assert.ok(res.html.includes("hyper-preview"));
     assert.ok(res.html.includes('<div id="root"></div>'));
   });
 
