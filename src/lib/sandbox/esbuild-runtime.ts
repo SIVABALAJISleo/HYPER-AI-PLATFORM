@@ -1,4 +1,4 @@
-import * as esbuild from "esbuild-wasm";
+import type * as EsbuildTypes from "esbuild-wasm";
 import { VirtualFileSystem, type VirtualFileMap } from "./virtual-fs";
 import { appendMissingPackages, detectMissingPackages, parsePackageJson, resolveCdnUrl } from "./npm-resolver";
 import { buildIframeBridgeScript } from "./iframe-bridge";
@@ -13,19 +13,24 @@ export interface EsbuildCompileResult {
   durationMs: number;
 }
 
-let initializedPromise: Promise<void> | null = null;
+let initializedPromise: Promise<typeof EsbuildTypes> | null = null;
 
-async function ensureEsbuildInitialized(): Promise<void> {
+async function ensureEsbuildInitialized(): Promise<typeof EsbuildTypes> {
   if (!initializedPromise) {
-    const isBrowser = typeof window !== "undefined";
-    initializedPromise = isBrowser
-      ? esbuild.initialize({
-          wasmURL: "https://unpkg.com/esbuild-wasm@0.25.0/esbuild.wasm",
-          worker: true,
-        })
-      : esbuild.initialize({});
+    initializedPromise = (async () => {
+      const isBrowser = typeof window !== "undefined";
+      const esbuild = (isBrowser
+        ? await import(/* webpackIgnore: true */ "esbuild-wasm/esm/browser.js")
+        : await import(/* turbopackIgnore: true */ "esbuild-wasm")) as unknown as typeof EsbuildTypes;
+      await esbuild.initialize(
+        isBrowser
+          ? { wasmURL: "https://unpkg.com/esbuild-wasm@0.28.2/esbuild.wasm", worker: true }
+          : {}
+      );
+      return esbuild;
+    })();
   }
-  await initializedPromise;
+  return initializedPromise;
 }
 
 function findEntryPoint(vfs: VirtualFileSystem): string {
@@ -53,9 +58,9 @@ export async function compileVirtualApp(files: VirtualFileMap): Promise<EsbuildC
   const entry = findEntryPoint(vfs);
 
   try {
-    await ensureEsbuildInitialized();
+    const esbuild = await ensureEsbuildInitialized();
 
-    const plugin: esbuild.Plugin = {
+    const plugin: EsbuildTypes.Plugin = {
       name: "hyper-vfs-plugin",
       setup(build) {
         build.onResolve({ filter: /.*/ }, (args) => {
@@ -79,7 +84,7 @@ export async function compileVirtualApp(files: VirtualFileMap): Promise<EsbuildC
             return { errors: [{ text: `File not found in VFS: ${args.path}` }] };
           }
           const ext = args.path.split(".").pop()?.toLowerCase();
-          const loader: esbuild.Loader =
+          const loader: EsbuildTypes.Loader =
             ext === "tsx"
               ? "tsx"
               : ext === "ts"

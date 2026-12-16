@@ -6,10 +6,9 @@ import { Monitor, Loader2, Archive } from "lucide-react";
 import { BuildingLoader } from "@/components/workspace/BuildingLoader";
 import type { PreviewRuntimeError } from "@/lib/preview-health";
 import { PREVIEW_ERROR_MESSAGE } from "@/lib/preview-proxy";
-import { compileProject, compileVirtualApp } from "@/lib/sandbox/esbuild-runtime";
 import { PREVIEW_IFRAME_SANDBOX, type IframeBridgeEvent } from "@/lib/sandbox/iframe-bridge";
 
-export { compileProject, compileVirtualApp, PREVIEW_IFRAME_SANDBOX };
+export { PREVIEW_IFRAME_SANDBOX };
 export type { IframeBridgeEvent };
 
 interface PreviewPanelProps {
@@ -37,17 +36,19 @@ export function PreviewPanel({ previewUrl, onRefresh, loading, mobilePreview = f
   useEffect(() => {
     if (fullIframeUrl || !files || Object.keys(files).length === 0) return;
     let cancelled = false;
-    compileProject(files).then((res) => {
-      if (cancelled) return;
-      if (res.error) {
-        setCompileError(res.error);
-        setCompiledHtml("");
-      } else {
-        setCompileError(null);
-        setCompiledHtml(res.html);
-      }
-      setIframeLoading(false);
-    });
+    import("@/lib/sandbox/esbuild-runtime")
+      .then(({ compileProject }) => compileProject(files))
+      .then((res) => {
+        if (cancelled) return;
+        if (res.error) {
+          setCompileError(res.error);
+          setCompiledHtml("");
+        } else {
+          setCompileError(null);
+          setCompiledHtml(res.html);
+        }
+        setIframeLoading(false);
+      });
     return () => {
       cancelled = true;
     };
