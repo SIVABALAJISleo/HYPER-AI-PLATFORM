@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm install --legacy-peer-deps
+      - run: npx tsc --noEmit
+      - run: npm run build
+      - run: npm test
+      - run: npx tsx scripts/e2e-parity-25.test.mjs
