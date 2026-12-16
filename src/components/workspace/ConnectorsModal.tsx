@@ -159,8 +159,15 @@ export function ConnectorsModal({ open, onOpenChange, onUseConnector }: Connecto
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-[11px] font-bold text-brand">
-                            {c.badge}
+                          <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl bg-surface-2 border border-hairline text-[11px] font-bold text-brand overflow-hidden">
+                            <img
+                              src={`https://cdn.simpleicons.org/${c.id === "hyper-db" ? "postgresql" : c.id === "hyper-auth" ? "auth0" : c.id === "hyper-ai" ? "googlegemini" : c.id}`}
+                              alt={c.name}
+                              className="size-4 object-contain"
+                              onError={(e) => {
+                                e.currentTarget.style.display = "none";
+                              }}
+                            />
                           </span>
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
