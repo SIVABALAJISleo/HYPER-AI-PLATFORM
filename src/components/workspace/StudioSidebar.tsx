@@ -164,7 +164,7 @@ export function StudioSidebar({
           </button>
 
           {switcherOpen && (
-            <div className="bb-hairline absolute left-0 right-0 top-full z-40 mt-1.5 rounded-2xl bg-surface-2 p-3 shadow-xl">
+            <div className="bb-hairline absolute left-0 top-full z-50 mt-1.5 w-64 rounded-2xl bg-surface-2 p-3 shadow-xl">
               <div className="flex items-center gap-2.5 pb-2.5">
                 <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand text-sm font-bold text-white">
                   H
