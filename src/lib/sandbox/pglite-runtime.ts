@@ -13,7 +13,7 @@ export async function getProjectPglite(projectId: string): Promise<PGlite> {
   if (existing) return existing;
 
   const dataDir =
-    typeof window !== "undefined" ? `idb://hyper-app-${projectId}` : undefined;
+    typeof window !== "undefined" ? `idb://hyper-pglite-${projectId}` : undefined;
   const db = new PGlite(dataDir);
   await db.waitReady;
   await db.exec(`
@@ -67,4 +67,44 @@ export async function listProjectTables(projectId: string): Promise<string[]> {
     `SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename != '_hyper_migrations' ORDER BY tablename`
   );
   return res.rows.map((r) => String(r.tablename));
+}
+
+export async function executeSql(
+  projectId: string,
+  sql: string
+): Promise<{
+  rows: Record<string, unknown>[];
+  fields: Array<{ name: string; dataTypeID: number }>;
+  durationMs: number;
+  error: string | null;
+}> {
+  const started = Date.now();
+  try {
+    const res = await runProjectSql(projectId, sql);
+    return {
+      rows: res.rows,
+      fields: res.fields,
+      durationMs: Date.now() - started,
+      error: null,
+    };
+  } catch (err) {
+    return {
+      rows: [],
+      fields: [],
+      durationMs: Date.now() - started,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export const listTables = listProjectTables;
+
+export async function exportSqlDump(projectId: string): Promise<string> {
+  const tables = await listProjectTables(projectId);
+  const chunks: string[] = [`-- HYPER PGlite SQL Dump for ${projectId}`];
+  for (const table of tables) {
+    const res = await runProjectSql(projectId, `SELECT * FROM "${table.replace(/"/g, '""')}"`);
+    chunks.push(`-- Table: ${table} (${res.rows.length} rows)`);
+  }
+  return chunks.join("\n");
 }

@@ -18,9 +18,16 @@ import { TableDataView } from "./TableDataView";
 import { FILES_CHANGED_EVENT } from "@/lib/file-save";
 import { isAppTable } from "@/lib/db-v2-form";
 import { SchemasView } from "./SchemasView";
-import { getProjectPglite, listProjectTables, runProjectSql } from "@/lib/sandbox/pglite-runtime";
+import {
+    executeSql,
+    exportSqlDump,
+    getProjectPglite,
+    listProjectTables,
+    listTables,
+    runProjectSql,
+} from "@/lib/sandbox/pglite-runtime";
 
-export { getProjectPglite, listProjectTables, runProjectSql };
+export { executeSql, exportSqlDump, getProjectPglite, listProjectTables, listTables, runProjectSql };
 
 type View = "data" | "schema" | "sql" | "migrations" | "backups" | "settings";
 const VIEWS: View[] = ["data", "schema", "sql", "migrations", "backups", "settings"];
