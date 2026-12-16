@@ -6,7 +6,7 @@ export async function GET(
   context: { params: Promise<{ invoiceId: string }> }
 ) {
   const { invoiceId } = await context.params;
-  const pdfBytes = generateGstInvoicePdfBytes({
+  const pdfBytes = await generateGstInvoicePdfBytes({
     invoiceId,
     issuedAt: new Date().toISOString().slice(0, 10),
     customerName: "HYPER Workspace Customer",

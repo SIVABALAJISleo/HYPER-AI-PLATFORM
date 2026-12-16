@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
+import { getCommercialEcosystemStatuses } from "@/lib/integrations/commercial-ecosystems";
 
 export async function GET() {
   const bundle = {
     generatedAt: new Date().toISOString(),
     platform: "HYPER AI PLATFORM",
+    ecosystems: getCommercialEcosystemStatuses(),
     controls: {
       rbacEnforced: true,
       auditLoggingEnabled: true,

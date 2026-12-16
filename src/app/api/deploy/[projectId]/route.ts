@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { deployToCloudflarePages } from "@/lib/deploy/cloudflare-pages";
 import { provisionNeonDatabase } from "@/lib/deploy/neon-provisioner";
 import { getR2Status } from "@/lib/deploy/r2-storage";
+import { deployToWorkersForPlatforms } from "@/lib/deploy/workers-for-platforms";
+import { dispatchToMicroVm } from "@/lib/deploy/microvm-fallback";
+import { resolveRuntimeMode } from "@/lib/runtime-mode";
 
 export async function POST(
   req: NextRequest,
@@ -28,9 +31,20 @@ export async function POST(
     ? await provisionNeonDatabase(projectId, body.neonApiKey)
     : { ok: false, status: "unconfigured" as const };
 
+  const mode = resolveRuntimeMode();
+  const wfp = mode.managedHosting
+    ? await deployToWorkersForPlatforms(projectId, "")
+    : { ok: false, status: "unconfigured" as const };
+  const microVm = mode.microVmFallback
+    ? await dispatchToMicroVm(projectId)
+    : { ok: false, status: "unconfigured" as const };
+
   return NextResponse.json({
-    ok: deployResult.ok,
+    ok: deployResult.ok || wfp.ok,
+    runtimeMode: mode,
     deploy: deployResult,
+    workersForPlatforms: wfp,
+    microVm,
     neon: neonStatus,
     r2: getR2Status(),
   });
