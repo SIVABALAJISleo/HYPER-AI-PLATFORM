@@ -23,8 +23,8 @@ export function SiteFooter() {
 
   return (
     <footer className="border-t border-hairline bg-surface-2 text-ink-2">
-      <div className="mx-auto max-w-6xl px-4 py-3 sm:px-6">
-        <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+      <div className="w-full px-4 py-3 sm:px-6">
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-8">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
             <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
               <ShieldCheck className="size-3.5 text-brand" aria-hidden />
