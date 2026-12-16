@@ -157,3 +157,16 @@ export async function compileVirtualApp(files: VirtualFileMap): Promise<EsbuildC
     };
   }
 }
+
+export async function compileProject(
+  files: VirtualFileMap
+): Promise<{ html: string; error: { text: string; file?: string; line?: number; column?: number } | null }> {
+  const res = await compileVirtualApp(files);
+  if (!res.ok) {
+    return {
+      html: "",
+      error: res.errors[0] || { text: "Compilation failed" },
+    };
+  }
+  return { html: res.html, error: null };
+}

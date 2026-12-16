@@ -6,10 +6,10 @@ import { Monitor, Loader2, Archive } from "lucide-react";
 import { BuildingLoader } from "@/components/workspace/BuildingLoader";
 import type { PreviewRuntimeError } from "@/lib/preview-health";
 import { PREVIEW_ERROR_MESSAGE } from "@/lib/preview-proxy";
-import { compileVirtualApp } from "@/lib/sandbox/esbuild-runtime";
+import { compileProject, compileVirtualApp } from "@/lib/sandbox/esbuild-runtime";
 import { PREVIEW_IFRAME_SANDBOX, type IframeBridgeEvent } from "@/lib/sandbox/iframe-bridge";
 
-export { compileVirtualApp, PREVIEW_IFRAME_SANDBOX };
+export { compileProject, compileVirtualApp, PREVIEW_IFRAME_SANDBOX };
 export type { IframeBridgeEvent };
 
 interface PreviewPanelProps {
@@ -23,13 +23,35 @@ interface PreviewPanelProps {
   frameRef?: RefObject<HTMLIFrameElement | null>;
   buildStage?: string | null;
   onRuntimeError?: (error: PreviewRuntimeError) => void;
+  files?: Record<string, string>;
 }
 
-export function PreviewPanel({ previewUrl, onRefresh, loading, mobilePreview = false, iframePath = "/", cached = false, proxiedSrc, frameRef, buildStage, onRuntimeError }: PreviewPanelProps) {
+export function PreviewPanel({ previewUrl, onRefresh, loading, mobilePreview = false, iframePath = "/", cached = false, proxiedSrc, frameRef, buildStage, onRuntimeError, files }: PreviewPanelProps) {
   const [iframeLoading, setIframeLoading] = useState(true);
+  const [compiledHtml, setCompiledHtml] = useState<string>("");
+  const [compileError, setCompileError] = useState<{ text: string; file?: string; line?: number; column?: number } | null>(null);
   /** ⚠️ The proxy wins when present — see `proxiedSrc`. */
   const base = (proxiedSrc || previewUrl || "").replace(/\/$/, "");
   const fullIframeUrl = base ? `${base}${iframePath === "/" ? "" : iframePath}` : null;
+
+  useEffect(() => {
+    if (fullIframeUrl || !files || Object.keys(files).length === 0) return;
+    let cancelled = false;
+    compileProject(files).then((res) => {
+      if (cancelled) return;
+      if (res.error) {
+        setCompileError(res.error);
+        setCompiledHtml("");
+      } else {
+        setCompileError(null);
+        setCompiledHtml(res.html);
+      }
+      setIframeLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [fullIframeUrl, files]);
 
   useEffect(() => {
     if (!onRuntimeError) return;
@@ -89,7 +111,18 @@ export function PreviewPanel({ previewUrl, onRefresh, loading, mobilePreview = f
             <span>Cached snapshot · server sleeping</span>
           </div>
         )}
-        {!previewUrl ? (
+        {compileError ? (
+          <div className="m-4 max-w-xl rounded-xl border border-red-300 bg-red-50 p-4 text-xs text-red-900 shadow-sm">
+            <p className="font-semibold text-red-700">Compilation Error</p>
+            {(compileError.file || compileError.line) && (
+              <p className="mt-1 font-mono text-[11px] text-red-600">
+                {compileError.file || "unknown"}
+                {compileError.line ? `:${compileError.line}` : ""}
+              </p>
+            )}
+            <pre className="mt-2 whitespace-pre-wrap font-mono text-[11px]">{compileError.text}</pre>
+          </div>
+        ) : !previewUrl && !compiledHtml ? (
           loading ? <BuildingLoader stage={buildStage} /> : (
             <div className="flex flex-col items-center justify-center text-center px-8">
               <Monitor className="mb-4 size-10 text-ink-4" />
@@ -110,12 +143,13 @@ export function PreviewPanel({ previewUrl, onRefresh, loading, mobilePreview = f
               /* ⚠️ REMOUNT WHEN THE ORIGIN CHANGES. Swapping the `src` between the direct
                  URL and the proxy without a new element leaves the old document (and its
                  injected agent, or lack of one) in place. */
-              key={proxiedSrc ? "proxy" : "direct"}
+              key={proxiedSrc ? "proxy" : fullIframeUrl ? "direct" : "srcdoc"}
               ref={frameRef}
               src={fullIframeUrl || undefined}
+              srcDoc={!fullIframeUrl && compiledHtml ? compiledHtml : undefined}
               className="w-full h-full border-0"
               title="Preview"
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+              sandbox={!fullIframeUrl && compiledHtml ? "allow-scripts allow-forms allow-modals" : "allow-scripts allow-same-origin allow-forms allow-popups allow-modals"}
               onLoad={() => setIframeLoading(false)}
             />
           </div>
