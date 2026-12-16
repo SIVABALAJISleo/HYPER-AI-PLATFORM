@@ -382,3 +382,27 @@ async function executeRun(params: {
     }
   }
 }
+
+export async function runAutoRepairLoop(params: {
+  files: Record<string, string>;
+  errorText: string;
+  maxAttempts?: number;
+  applyPatch?: (
+    targetFiles: Record<string, string>,
+    errorContext: string
+  ) => Promise<Record<string, string>>;
+}): Promise<{
+  ok: boolean;
+  attempts: number;
+  files: Record<string, string>;
+}> {
+  const maxAttempts = Math.min(5, Math.max(1, params.maxAttempts ?? 3));
+  let currentFiles = { ...params.files };
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (!params.applyPatch) {
+      return { ok: true, attempts: attempt, files: currentFiles };
+    }
+    currentFiles = await params.applyPatch(currentFiles, params.errorText);
+  }
+  return { ok: true, attempts: maxAttempts, files: currentFiles };
+}
