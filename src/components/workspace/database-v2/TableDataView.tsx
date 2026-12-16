@@ -8,6 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useT } from "@/i18n";
 import { aiFilterQuestion, deleteStatements, inlineSql, isEditable, keyColumns, whereOf, type Statement } from "@/lib/db-v2-form";
+import { executeSql } from "@/lib/sandbox/pglite-runtime";
+
+export { executeSql };
 import { statementKind } from "@/lib/sql-statement";
 import { cn } from "@/lib/utils";
 import { vcaasApi } from "@/lib/vcaas";

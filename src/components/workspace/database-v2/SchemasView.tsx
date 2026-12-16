@@ -6,6 +6,9 @@ import { Input } from "@/components/ui/input";
 import { useT } from "@/i18n";
 import { isAppTable } from "@/lib/db-v2-form";
 import type { SqlTable } from "@/lib/vcaas-types";
+import { listTables } from "@/lib/sandbox/pglite-runtime";
+
+export { listTables };
 
 const anchor = (table: string) => `db-schema-${table}`;
 

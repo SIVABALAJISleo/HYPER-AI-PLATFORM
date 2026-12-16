@@ -4,6 +4,9 @@ import * as React from "react";
 
 import { VISUAL_EDIT_MESSAGE } from "@/lib/visual-edit-agent";
 import type { ElementSignature, VisualChange, VisualChangeKind } from "@/lib/visual-edit";
+import type { IframeBridgeEvent } from "@/lib/sandbox/iframe-bridge";
+
+export type { IframeBridgeEvent };
 
 /**
  * ═══ THE VISUAL EDITOR STORE (the visual editor) ══════════════════════════════════

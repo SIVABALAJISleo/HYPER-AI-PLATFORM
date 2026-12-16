@@ -8,6 +8,9 @@ import { joinMigrations, migrationName, migrationSummary, type JournalEntry, typ
 import { vcaasApi } from "@/lib/vcaas";
 import type { DbEnv } from "@/lib/vcaas-types";
 import { UndoDbChange } from "../v2/UndoDbChange";
+import { applyProjectMigration } from "@/lib/sandbox/pglite-runtime";
+
+export { applyProjectMigration };
 import { envLabel } from "./env-theme";
 
 const JOURNAL = "drizzle/meta/_journal.json";

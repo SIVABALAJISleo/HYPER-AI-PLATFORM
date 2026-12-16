@@ -8,6 +8,9 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useLocale, useT } from "@/i18n";
 import { usePrice } from "@/components/credits/CreditsProvider";
+import { exportSqlDump } from "@/lib/sandbox/pglite-runtime";
+
+export { exportSqlDump };
 import { backupSize, canRestoreBackup, restoreRunning, retentionParts, scheduleStatus, windowIsShort } from "@/lib/db-backups";
 import { formatDateTime } from "@/lib/format";
 import { toast } from "@/lib/toast";

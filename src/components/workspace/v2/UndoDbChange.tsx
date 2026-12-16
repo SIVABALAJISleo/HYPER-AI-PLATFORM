@@ -8,6 +8,9 @@ import { formatDateTime } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { undoTarget, type DbRestorePoint } from "@/lib/undo-db-change";
 import { vcaasApi } from "@/lib/vcaas";
+import { executeSql } from "@/lib/sandbox/pglite-runtime";
+
+export { executeSql };
 
 /**
  * "Undo the last AI database change" (research 50 P-50.1), in the database section's Migrations view (Francesc

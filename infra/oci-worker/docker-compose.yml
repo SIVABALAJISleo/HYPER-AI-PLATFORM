@@ -24,3 +24,25 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
     restart: unless-stopped
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:24.0
+    profiles: ["enterprise-test"]
+    command: ["start-dev"]
+    environment:
+      - KEYCLOAK_ADMIN=admin
+      - KEYCLOAK_ADMIN_PASSWORD=admin
+    ports:
+      - "8080:8080"
+
+  openbao:
+    image: quay.io/openbao/openbao:2.0.0
+    profiles: ["enterprise-test"]
+    ports:
+      - "8200:8200"
+
+  loki:
+    image: grafana/loki:2.9.0
+    profiles: ["enterprise-test"]
+    ports:
+      - "3100:3100"
