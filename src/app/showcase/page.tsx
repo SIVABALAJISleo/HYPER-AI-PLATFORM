@@ -114,13 +114,22 @@ export default function ShowcasePage() {
       <header className="sticky top-0 z-30 border-b border-black/[0.06] bg-[#FAF9F6]/90 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-5 sm:px-8">
           <Logo />
-          <div className="flex items-center gap-3">
-            <Link href="/pricing" className="text-sm text-ink-2 hover:text-ink">
+          <div className="flex items-center gap-4">
+            <Link href="/enterprise" className="hidden text-sm text-neutral-600 hover:text-neutral-950 md:inline">
+              Enterprise
+            </Link>
+            <Link href="/community" className="hidden text-sm text-neutral-600 hover:text-neutral-950 md:inline">
+              Community
+            </Link>
+            <Link href="/blog" className="hidden text-sm text-neutral-600 hover:text-neutral-950 lg:inline">
+              Blog
+            </Link>
+            <Link href="/pricing" className="text-sm text-neutral-600 hover:text-neutral-950">
               Pricing
             </Link>
             <Link
               href="/"
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-hairline bg-surface-2 px-3.5 text-sm font-medium text-ink-2 hover:bg-muted hover:text-ink"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-black/10 bg-white px-3.5 text-sm font-medium text-neutral-800 hover:bg-neutral-50"
             >
               <ArrowLeft className="size-4" />
               Back to Studio

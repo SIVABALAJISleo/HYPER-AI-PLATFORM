@@ -88,10 +88,19 @@ export default function PricingPage() {
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-5 sm:px-8">
           <Logo />
           <div className="flex items-center gap-4">
-            <Link href="/showcase" className="text-sm text-neutral-600 hover:text-neutral-950">
+            <Link href="/showcase" className="hidden text-sm text-neutral-600 hover:text-neutral-950 sm:inline">
               Showcase
             </Link>
-            <Link href="/changelog" className="text-sm text-neutral-600 hover:text-neutral-950">
+            <Link href="/enterprise" className="hidden text-sm text-neutral-600 hover:text-neutral-950 md:inline">
+              Enterprise
+            </Link>
+            <Link href="/community" className="hidden text-sm text-neutral-600 hover:text-neutral-950 md:inline">
+              Community
+            </Link>
+            <Link href="/blog" className="hidden text-sm text-neutral-600 hover:text-neutral-950 lg:inline">
+              Blog
+            </Link>
+            <Link href="/changelog" className="hidden text-sm text-neutral-600 hover:text-neutral-950 sm:inline">
               Changelog
             </Link>
             <Link
