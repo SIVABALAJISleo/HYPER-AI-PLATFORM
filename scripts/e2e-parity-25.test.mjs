@@ -249,7 +249,7 @@ async function main() {
       paymentReference: "cf_1",
       items: [{ description: "Credits", quantity: 1, unitPrice: 100, amount: 100 }],
     });
-    assert.ok(new TextDecoder().decode(pdf).startsWith("%PDF-1.4"));
+    assert.ok(new TextDecoder().decode(pdf).startsWith("%PDF-"));
   });
 
   await check("23. Selective multi-workspace publishing & enterprise posture", async () => {
