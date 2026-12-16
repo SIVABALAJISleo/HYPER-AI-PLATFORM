@@ -239,7 +239,7 @@ async function main() {
     assert.equal(webhook.verifyCashfreeSignature(body, sig, ts, secret), true);
     assert.equal(webhook.verifyCashfreeSignature(body, "bad", ts, secret), false);
     assert.equal(gov.evaluateMidBuildCreditCheckIn({ creditsRemaining: 1, estimatedStepCost: 2 }).pauseRequired, true);
-    const pdf = inv.generateGstInvoicePdfBytes({
+    const pdf = await inv.generateGstInvoicePdfBytes({
       invoiceId: "INV-001",
       issuedAt: "2026-12-16",
       customerName: "Test",
