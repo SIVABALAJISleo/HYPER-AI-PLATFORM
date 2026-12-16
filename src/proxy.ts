@@ -10,7 +10,7 @@ import {
   resolveMaxRequestBodyBytes,
 } from "@/lib/security-headers";
 
-const PUBLIC_PAGE_PREFIXES = ["/login", "/signup", "/verify-email", "/pricing", "/changelog", "/showcase", "/docs", "/contact", "/terms", "/privacy", "/refund"];
+const PUBLIC_PAGE_PREFIXES = ["/login", "/signup", "/verify-email", "/pricing", "/changelog", "/showcase", "/docs", "/contact", "/terms", "/privacy", "/refund", "/status"];
 const DISALLOWED_METHODS = new Set(["TRACE", "TRACK", "CONNECT"]);
 
 function isPublicPath(pathname: string): boolean {
