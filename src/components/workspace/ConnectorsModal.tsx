@@ -93,7 +93,7 @@ export function ConnectorsModal({ open, onOpenChange, onUseConnector }: Connecto
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl p-0 overflow-hidden rounded-3xl">
+      <DialogContent className="w-[92vw] max-w-4xl sm:max-w-4xl p-0 overflow-hidden rounded-3xl">
         <div className="flex h-[75vh] max-h-[640px] flex-col sm:flex-row">
           {/* Left rail */}
           <aside className="w-full sm:w-52 shrink-0 border-b sm:border-b-0 sm:border-r border-hairline bg-muted/40 p-3 space-y-1">
@@ -171,11 +171,11 @@ export function ConnectorsModal({ open, onOpenChange, onUseConnector }: Connecto
                           </div>
                         </div>
                       </div>
-                      <div className="mt-3 flex items-center justify-end gap-2">
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => toggleConnector(c.id)}
-                          className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                          className={`whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
                             isEnabled ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-muted text-ink-2 hover:text-ink"
                           }`}
                         >
@@ -187,7 +187,7 @@ export function ConnectorsModal({ open, onOpenChange, onUseConnector }: Connecto
                             onUseConnector(c.promptSnippet);
                             onOpenChange(false);
                           }}
-                          className="inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground hover:opacity-90"
+                          className="inline-flex whitespace-nowrap items-center gap-1 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground hover:opacity-90"
                         >
                           <Sparkles className="size-3" />
                           Add to prompt
