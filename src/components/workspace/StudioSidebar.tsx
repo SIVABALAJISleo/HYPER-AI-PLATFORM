@@ -152,15 +152,15 @@ export function StudioSidebar({
           <button
             type="button"
             onClick={() => setSwitcherOpen((o) => !o)}
-            className="bb-hairline flex w-full items-center justify-between rounded-xl bg-surface-base/70 px-2.5 py-2 text-left text-sm font-medium text-ink transition-colors hover:bg-muted/70"
+            className={`bb-hairline flex w-full items-center rounded-xl bg-surface-base/70 py-2 text-left text-sm font-medium text-ink transition-colors hover:bg-muted/70 ${collapsed ? "justify-center px-0" : "justify-between px-2.5"}`}
           >
             <span className="flex items-center gap-2 truncate">
               <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-brand text-xs font-bold text-white">
                 H
               </span>
-              <span className="truncate">{BRAND.studioName}</span>
+              {!collapsed && <span className="truncate">{BRAND.studioName}</span>}
             </span>
-            <ChevronDown className={`size-4 shrink-0 text-ink-3 transition-transform ${switcherOpen ? "rotate-180" : ""}`} />
+            {!collapsed && <ChevronDown className={`size-4 shrink-0 text-ink-3 transition-transform ${switcherOpen ? "rotate-180" : ""}`} />}
           </button>
 
           {switcherOpen && (
@@ -253,51 +253,55 @@ export function StudioSidebar({
         <nav className="space-y-0.5 text-sm">
           <button
             type="button"
+            title="New App"
             onClick={() => {
               onNewApp();
               onCloseMobile();
             }}
-            className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 font-medium text-ink bg-muted/80 hover:bg-muted transition-colors"
+            className={`flex w-full items-center rounded-xl py-2 font-medium text-ink bg-muted/80 hover:bg-muted transition-colors ${collapsed ? "justify-center px-0" : "gap-2.5 px-2.5"}`}
           >
-            <PlusSquare className="size-4 text-ink-2" />
-            New App
+            <PlusSquare className="size-4 shrink-0 text-ink-2" />
+            {!collapsed && <span>New App</span>}
           </button>
           <button
             type="button"
+            title="Search"
             onClick={() => {
               onSearchFocus();
               onCloseMobile();
             }}
-            className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-ink-2 hover:bg-muted/60 hover:text-ink transition-colors"
+            className={`flex w-full items-center rounded-xl py-2 text-ink-2 hover:bg-muted/60 hover:text-ink transition-colors ${collapsed ? "justify-center px-0" : "gap-2.5 px-2.5"}`}
           >
-            <Search className="size-4 text-ink-3" />
-            Search
+            <Search className="size-4 shrink-0 text-ink-3" />
+            {!collapsed && <span>Search</span>}
           </button>
           <button
             type="button"
+            title="Projects"
             onClick={() => {
               onSelectTab("all");
               onCloseMobile();
             }}
-            className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 transition-colors ${
+            className={`flex w-full items-center rounded-xl py-2 transition-colors ${collapsed ? "justify-center px-0" : "gap-2.5 px-2.5"} ${
               activeTab === "all" ? "bg-muted/60 font-medium text-ink" : "text-ink-2 hover:bg-muted/60 hover:text-ink"
             }`}
           >
-            <FolderKanban className="size-4 text-ink-3" />
-            Projects
+            <FolderKanban className="size-4 shrink-0 text-ink-3" />
+            {!collapsed && <span>Projects</span>}
           </button>
           <button
             type="button"
+            title="Recently viewed"
             onClick={() => {
               onSelectTab("recent");
               onCloseMobile();
             }}
-            className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 transition-colors ${
+            className={`flex w-full items-center rounded-xl py-2 transition-colors ${collapsed ? "justify-center px-0" : "gap-2.5 px-2.5"} ${
               activeTab === "recent" ? "bg-muted/60 font-medium text-ink" : "text-ink-2 hover:bg-muted/60 hover:text-ink"
             }`}
           >
-            <Clock className="size-4 text-ink-3" />
-            Recently viewed
+            <Clock className="size-4 shrink-0 text-ink-3" />
+            {!collapsed && <span>Recently viewed</span>}
           </button>
           <button
             type="button"
