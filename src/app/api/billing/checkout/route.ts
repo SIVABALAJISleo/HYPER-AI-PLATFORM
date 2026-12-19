@@ -85,3 +85,77 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({ ok: true, url: data.url });
 }
+
+export async function createCashfreeV3Order(params: {
+  orderId: string;
+  amountInr: number;
+  customerId: string;
+  customerEmail: string;
+  customerPhone: string;
+  returnUrl: string;
+}): Promise<
+  | { ok: true; order_id: string; payment_session_id: string }
+  | { ok: false; status: "unconfigured" | "error"; requiredEnv?: string[]; message: string }
+> {
+  const clientId = (process.env.CASHFREE_CLIENT_ID || "").trim();
+  const clientSecret = (process.env.CASHFREE_CLIENT_SECRET || "").trim();
+  if (!clientId || !clientSecret) {
+    return {
+      ok: false,
+      status: "unconfigured",
+      requiredEnv: ["CASHFREE_CLIENT_ID", "CASHFREE_CLIENT_SECRET"],
+      message: "Cashfree Hosted Checkout v3 credentials are not configured.",
+    };
+  }
+
+  const baseUrl =
+    process.env.CASHFREE_ENV === "sandbox"
+      ? "https://sandbox.cashfree.com/pg/orders"
+      : "https://api.cashfree.com/pg/orders";
+
+  const res = await fetch(baseUrl, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-version": "2025-01-01",
+      "x-client-id": clientId,
+      "x-client-secret": clientSecret,
+    },
+    body: JSON.stringify({
+      order_id: params.orderId,
+      order_amount: params.amountInr,
+      order_currency: "INR",
+      customer_details: {
+        customer_id: params.customerId,
+        customer_email: params.customerEmail,
+        customer_phone: params.customerPhone,
+      },
+      order_meta: {
+        return_url: params.returnUrl,
+      },
+      order_tags: {
+        checkout_context: "hyper_credits",
+      },
+    }),
+  });
+
+  const data = (await res.json().catch(() => null)) as {
+    order_id?: string;
+    payment_session_id?: string;
+    message?: string;
+  } | null;
+
+  if (!res.ok || !data?.payment_session_id) {
+    return {
+      ok: false,
+      status: "error",
+      message: data?.message || `Cashfree API returned HTTP ${res.status}`,
+    };
+  }
+
+  return {
+    ok: true,
+    order_id: data.order_id || params.orderId,
+    payment_session_id: data.payment_session_id,
+  };
+}
